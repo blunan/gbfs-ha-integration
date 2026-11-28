@@ -1,3 +1,7 @@
+---
+description: Find your bike-share system's GBFS feed URL, add the integration to Home Assistant, and choose and manage the stations you track.
+---
+
 # Configuration
 
 Find your system's feed URL, add the integration, and manage the stations you track.

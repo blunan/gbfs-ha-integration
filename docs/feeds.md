@@ -1,3 +1,7 @@
+---
+description: GBFS feed requirements and versions, language handling, the endpoints and fields the integration reads, e-bike detection and polling traffic.
+---
+
 # Supported feeds
 
 Technical reference for General Bikeshare Feed Specification ([GBFS](https://gbfs.org/)) compatibility and data mapping.

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://gbfs-ha-integration.blunan.com/sitemap.xml

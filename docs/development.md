@@ -1,3 +1,7 @@
+---
+description: Set up a development environment for GBFS for Home Assistant, run the tests, contribute code, work on the docs and release new versions.
+---
+
 # Contributing & releases
 
 Guidelines for setting up a local development environment, running tests, contributing code, and releasing new versions.
@@ -74,6 +78,7 @@ To reload code edits, restart `scripts/develop` (Ctrl+C and re-run). To reset th
 |-- config/                        Local Home Assistant test configuration
 |-- custom_components/gbfs/        Integration source code
 |-- docs/                          Documentation source files
+|-- overrides/                     Docs theme override: search and link-preview metadata
 |-- scripts/                       Development helper scripts
 |-- tests/                         pytest test suite and feed fixtures
 |-- .release-please-manifest.json  The last released version, kept by release-please

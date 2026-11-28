@@ -1,3 +1,7 @@
+---
+description: Live bike, e-bike and dock availability in Home Assistant for the stations you use, from any bike-share system that publishes an open GBFS feed.
+---
+
 # GBFS for Home Assistant
 
 Live bike, e-bike, and dock availability in Home Assistant for the stations you use, from any bike-share system publishing an open [GBFS](https://gbfs.org/) feed — including Ecobici, Citi Bike, Vélib', Divvy, and hundreds more worldwide.
