@@ -1,3 +1,7 @@
+---
+description: How GBFS for Home Assistant works inside, from feed discovery and multi-version normalization to its update coordinator and entity design.
+---
+
 # How it works
 
 Technical overview of integration architecture, feed normalization, coordinator lifecycle, and entity design.

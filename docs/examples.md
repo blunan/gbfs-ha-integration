@@ -1,3 +1,7 @@
+---
+description: Dashboard cards and automations for GBFS bike-share stations in Home Assistant, from availability gauges to commute alerts.
+---
+
 # Dashboards and automations
 
 Practical dashboard cards and automations using the integration's sensors.

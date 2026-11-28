@@ -1,3 +1,7 @@
+---
+description: Install GBFS for Home Assistant from the Home Assistant marketplace, from HACS or by hand, then keep it updated or uninstall it.
+---
+
 # Installation
 
 Install GBFS using the method corresponding to your Home Assistant version.

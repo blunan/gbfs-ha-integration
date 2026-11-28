@@ -1,3 +1,7 @@
+---
+description: The device, sensors and binary sensors each bike-share station gets in Home Assistant, with occupancy, location, history and polling details.
+---
+
 # Entities
 
 Each selected bike-share station becomes a device in Home Assistant equipped with availability sensors and status flags.

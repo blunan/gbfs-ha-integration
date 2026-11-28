@@ -1,3 +1,7 @@
+---
+description: Diagnostics, debug logs and fixes for GBFS for Home Assistant, from setup errors to unavailable, unknown, missing or stale sensors.
+---
+
 # Troubleshooting
 
 Diagnostic steps and solutions for common questions and issues.
