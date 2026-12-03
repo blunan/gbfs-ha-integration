@@ -1,4 +1,4 @@
-ruff==0.17.5
+ruff==0.17.6
 colorlog==6.12.0
 homeassistant==2026.11.2
 # Each release requires the matching homeassistant version, so upgrade both
