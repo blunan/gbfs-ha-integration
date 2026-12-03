@@ -1,6 +1,6 @@
 ruff==0.17.5
 colorlog==6.12.0
-homeassistant==2026.11.1
+homeassistant==2026.11.2
 # Each release requires the matching homeassistant version, so upgrade both
 # together. Pinned so pip can't backtrack to an incompatible old release.
-pytest-homeassistant==2026.11.1
+pytest-homeassistant==2026.11.2
