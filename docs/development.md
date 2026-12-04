@@ -197,6 +197,7 @@ GitHub Actions runs automated checks on every pull request and push to `main`:
 - Minor and patch updates are grouped into a single pull request.
 - Pinned actions use immutable commit hashes.
 - Only releases at least 14 days old are proposed.
+- Python stays at the version Home Assistant requires: `allowedVersions` caps the dev container image and the CI `python-version` below 3.15. When a Home Assistant update fails CI because it needs a newer Python, raise the cap. Renovate then opens a `Python` pull request; bump `target-version` in `pyproject.toml` in it.
 - All dependency pull requests require manual review and passing CI before merging.
 - Updates are titled `chore(deps):` and release nothing: the integration has no runtime dependencies, so they only change development tooling.
 
