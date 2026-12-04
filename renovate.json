@@ -24,11 +24,19 @@
     {
       "description": "Python upgrades need Home Assistant support first: bump target-version in pyproject.toml in the same PR",
       "matchPackageNames": [
-        "python",
+        "actions/python-versions",
         "mcr.microsoft.com/devcontainers/python"
       ],
       "matchUpdateTypes": ["major", "minor"],
       "groupName": "Python"
+    },
+    {
+      "description": "Hold Python at the version Home Assistant requires; raise the cap when a Home Assistant update needs a newer Python. Separate rule: allowedVersions can't be combined with matchUpdateTypes",
+      "matchPackageNames": [
+        "actions/python-versions",
+        "mcr.microsoft.com/devcontainers/python"
+      ],
+      "allowedVersions": "<3.15"
     },
     {
       "description": "MCR does not publish release timestamps",
