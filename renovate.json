@@ -39,6 +39,12 @@
       "allowedVersions": "<3.15"
     },
     {
+      "description": "The docs build's Python isn't Home Assistant's: it moves with docs/requirements.txt, which is locked on it and which Renovate ignores, so change it when you re-lock",
+      "matchFileNames": [".github/workflows/docs.yml"],
+      "matchPackageNames": ["actions/python-versions"],
+      "enabled": false
+    },
+    {
       "description": "MCR does not publish release timestamps",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["mcr.microsoft.com/**"],

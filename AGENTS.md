@@ -199,7 +199,7 @@ For new numeric measurements, choose Home Assistant device class, unit, and `sta
 
 - Keep runtime dependencies minimal and justified; prefer Home Assistant-provided facilities.
 - Dependency updates are managed by Renovate. Review compatibility and CI results rather than accepting automated updates blindly.
-- Renovate caps Python (`allowedVersions` in `renovate.json`) at the version Home Assistant requires. A Home Assistant update that fails to install because its `requires-python` rose is the signal to raise the cap; then move the dev container, workflows, Ruff `target-version` and this file's Python mentions together.
+- Renovate caps Python (`allowedVersions` in `renovate.json`) at the version Home Assistant requires. A Home Assistant update that fails to install because its `requires-python` rose is the signal to raise the cap; then move the dev container, the Test workflow, Ruff `target-version` and this file's mentions of the integration's Python together. The Docs workflow's Python is separate: Renovate leaves it alone, and it moves with `docs/requirements.txt` when you re-lock.
 - GitHub Actions validates tests/style, Home Assistant/HACS metadata, documentation, and releases.
 - Releases are automated by release-please, which keeps the version in `custom_components/gbfs/manifest.json`; see [Versions and releases](#versions-and-releases).
 
@@ -283,8 +283,8 @@ Applies to README.md, AGENTS.md, docs and code comments.
 Preview and build it in the first environment that works:
 
 - **Dev container:** the commands below; VS Code forwards port 8000.
-- **Throwaway container:** `docker run --rm -it -p 127.0.0.1:8000:8000 -v "$PWD:/work:ro" -w /work python:3.14-slim-trixie sh -c 'pip install -q --root-user-action=ignore --require-hashes -r docs/requirements.txt && mkdocs serve -a 0.0.0.0:8000'`. For the strict build, run `mkdocs build --strict --site-dir /tmp/site` instead of `mkdocs serve`, since the checkout is mounted read-only.
-- **Local toolchain:** the commands below, with Python 3.14.
+- **Throwaway container:** `docker run --rm -it -p 127.0.0.1:8000:8000 -v "$PWD:/work:ro" -w /work python:3.15-slim-trixie sh -c 'pip install -q --root-user-action=ignore --require-hashes -r docs/requirements.txt && mkdocs serve -a 0.0.0.0:8000'`. For the strict build, run `mkdocs build --strict --site-dir /tmp/site` instead of `mkdocs serve`, since the checkout is mounted read-only.
+- **Local toolchain:** the commands below, with Python 3.15.
 
 ```sh
 python3 -m venv .venv-docs

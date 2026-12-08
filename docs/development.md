@@ -152,13 +152,13 @@ The documentation site is built with Material for MkDocs. Preview it in the firs
 2. **Throwaway container:** without the dev container, preview it on the same Python version as CI (`python-version` in `.github/workflows/docs.yml`):
 
     ```sh
-    docker run --rm -it -p 127.0.0.1:8000:8000 -v "$PWD:/work:ro" -w /work python:3.14-slim-trixie \
+    docker run --rm -it -p 127.0.0.1:8000:8000 -v "$PWD:/work:ro" -w /work python:3.15-slim-trixie \
       sh -c 'pip install -q --root-user-action=ignore --require-hashes -r docs/requirements.txt && mkdocs serve -a 0.0.0.0:8000'
     ```
 
     Browse to `http://127.0.0.1:8000`. To run the strict build in the container, use `mkdocs build --strict --site-dir /tmp/site`, since the checkout is mounted read-only.
 
-3. **Local toolchain:** run the commands below with Python 3.14.
+3. **Local toolchain:** run the commands below with Python 3.15.
 
 ```sh
 python3 -m venv .venv-docs
@@ -174,9 +174,9 @@ To validate links and formatting strictly (matching CI):
 
 ### Updating documentation dependencies
 
-Dependency hashes are pinned in `docs/requirements.txt` from `docs/requirements.in`. To upgrade, update the version in `docs/requirements.in` and re-lock using the command specified in the file's header.
+Dependency hashes are pinned in `docs/requirements.txt` from `docs/requirements.in`. To upgrade, update the version in `docs/requirements.in` and re-lock using the command specified in the file's header. Renovate ignores both files (`ignorePaths` in `renovate.json`): it would bump the hashed pins one package at a time instead of resolving them together, and it can't re-run the lock command with its Python version and `--uploaded-prior-to` cutoff.
 
-The lock is resolved on the Python version that `.github/workflows/docs.yml` installs; change both together.
+The lock is resolved on the Python version that `.github/workflows/docs.yml` installs; change both together. That version is separate from Home Assistant's, and Renovate leaves it alone for the same reason it ignores the lock.
 
 ## CI workflows
 
@@ -197,7 +197,7 @@ GitHub Actions runs automated checks on every pull request and push to `main`:
 - Minor and patch updates are grouped into a single pull request.
 - Pinned actions use immutable commit hashes.
 - Only releases at least 14 days old are proposed.
-- Python stays at the version Home Assistant requires: `allowedVersions` caps the dev container image and the CI `python-version` below 3.15. When a Home Assistant update fails CI because it needs a newer Python, raise the cap. Renovate then opens a `Python` pull request; bump `target-version` in `pyproject.toml` in it.
+- Python stays at the version Home Assistant requires: `allowedVersions` caps the dev container image and the Test workflow's `python-version` below 3.15. The Docs workflow's Python moves with the docs lock instead; see [Updating documentation dependencies](#updating-documentation-dependencies). When a Home Assistant update fails CI because it needs a newer Python, raise the cap. Renovate then opens a `Python` pull request; bump `target-version` in `pyproject.toml` in it.
 - All dependency pull requests require manual review and passing CI before merging.
 - Updates are titled `chore(deps):` and release nothing: the integration has no runtime dependencies, so they only change development tooling.
 
