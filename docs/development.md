@@ -184,8 +184,8 @@ GitHub Actions runs these workflows:
 
 | Workflow | Trigger | Description |
 |---|---|---|
-| **Test** (`test.yml`) | Pull requests, pushes to `main` | Runs Ruff linter, formatting checks, and full pytest suite on Python 3.14. |
-| **Validate** (`validate.yml`) | Pull requests, pushes, daily schedule | Runs Home Assistant `hassfest` validation and HACS repository checks. |
+| **Test** (`test.yml`) | Pull requests, pushes to `main`, manual runs | Runs Ruff linter, formatting checks, and full pytest suite on Python 3.14. |
+| **Validate** (`validate.yml`) | Pull requests, pushes to `main`, daily schedule, manual runs | Runs Home Assistant `hassfest` validation and HACS repository checks. |
 | **Docs** (`docs.yml`) | Pull requests, pushes to `main` that change the docs site, manual runs | Runs `mkdocs build --strict`. Runs on `main` also deploy the site to GitHub Pages. |
 | **Release** (`release.yml`) | Pushes to `main` | Runs release-please, which keeps the release pull request up to date and, once it's merged, tags the version and publishes the GitHub release. |
 
