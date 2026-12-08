@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+import json
 from typing import Any
 
 import aiohttp
@@ -17,9 +18,19 @@ from custom_components.gbfs.coordinator import (
     parse_timestamp,
     resolve_feeds,
 )
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 
-from .conftest import FEED_BASE, FEED_BASE_V3, load_json_fixture, mock_v3_feeds
+from .conftest import (
+    FEED_BASE_V3,
+    FEEDS_V2,
+    FeedError,
+    FeedText,
+    load_json_fixture,
+    mock_v2_feeds,
+    mock_v3_feeds,
+)
 
 NAMES = [
     {"text": "Station Alpha", "language": "en"},
@@ -45,12 +56,8 @@ def test_resolve_feeds_by_language() -> None:
 def test_resolve_feeds_v3() -> None:
     """GBFS 3.0: flat data.feeds, no languages."""
     feeds = resolve_feeds(load_json_fixture("gbfs_v3.json"), "es")
-    assert feeds["station_status"] == (
-        "https://gbfs.example.com/gbfs/3.0/station_status.json"
-    )
-    assert feeds["vehicle_types"] == (
-        "https://gbfs.example.com/gbfs/3.0/vehicle_types.json"
-    )
+    assert feeds["station_status"] == f"{FEED_BASE_V3}/station_status.json"
+    assert feeds["vehicle_types"] == f"{FEED_BASE_V3}/vehicle_types.json"
 
 
 def test_resolve_feeds_invalid() -> None:
@@ -210,8 +217,7 @@ async def test_coordinator_vehicle_types_unavailable(
     hass: HomeAssistant, aioclient_mock, config_entry_v3, caplog
 ) -> None:
     """vehicle_types.json is optional: if it fails, the entry loads without it."""
-    mock_v3_feeds(aioclient_mock, skip=("vehicle_types",))
-    aioclient_mock.get(f"{FEED_BASE_V3}/vehicle_types.json", status=500)
+    mock_v3_feeds(aioclient_mock, overrides={"vehicle_types": FeedError(500)})
 
     assert await hass.config_entries.async_setup(config_entry_v3.entry_id)
     await hass.async_block_till_done()
@@ -225,21 +231,12 @@ async def test_coordinator_vehicle_types_unavailable(
 
 
 async def test_coordinator_respects_larger_ttl(
-    hass: HomeAssistant, mock_feeds, config_entry
+    hass: HomeAssistant, aioclient_mock, config_entry
 ) -> None:
     """If feed ttl is greater than 60s, the interval respects it."""
     status = load_json_fixture("station_status.json")
     status["ttl"] = 300
-    mock_feeds.clear_requests()
-    mock_feeds.get(
-        "https://gbfs.example.com/gbfs/gbfs.json",
-        json=load_json_fixture("gbfs.json"),
-    )
-    mock_feeds.get(
-        f"{FEED_BASE}/station_information.json",
-        json=load_json_fixture("station_information.json"),
-    )
-    mock_feeds.get(f"{FEED_BASE}/station_status.json", json=status)
+    mock_v2_feeds(aioclient_mock, overrides={"station_status": status})
 
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
@@ -248,17 +245,62 @@ async def test_coordinator_respects_larger_ttl(
     assert coordinator.update_interval == timedelta(seconds=300)
 
 
-async def test_coordinator_update_failed(
-    hass: HomeAssistant, mock_feeds, config_entry
+async def test_feeds_served_as_text_plain(
+    hass: HomeAssistant, aioclient_mock, config_entry, enforce_json_content_type
 ) -> None:
-    """A network error in the poll marks the update as failed."""
+    """Some feeds serve JSON as text/plain: every feed still parses."""
+    mock_v2_feeds(
+        aioclient_mock,
+        overrides={
+            feed: FeedText(json.dumps(load_json_fixture(f"{feed}.json")))
+            for feed in FEEDS_V2
+        },
+    )
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert config_entry.runtime_data.station_name("1") == "Station Alpha"
+    assert hass.states.get("sensor.station_alpha_bikes_available").state == "9"
+
+
+async def test_coordinator_update_failed(
+    hass: HomeAssistant, aioclient_mock, config_entry
+) -> None:
+    """A failed poll makes the entities unavailable; the next good poll restores them."""
+    mock_v2_feeds(aioclient_mock)
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
 
     coordinator = config_entry.runtime_data
     assert coordinator.last_update_success is True
+    bikes = "sensor.station_alpha_bikes_available"
+    renting = "binary_sensor.station_alpha_renting"
+    assert hass.states.get(bikes).state == "9"
+    assert hass.states.get(renting).state == "on"
 
-    mock_feeds.clear_requests()
-    mock_feeds.get(f"{FEED_BASE}/station_status.json", exc=aiohttp.ClientError("boom"))
+    # The mock answers with the first matching registration, so start over
+    aioclient_mock.clear_requests()
+    mock_v2_feeds(
+        aioclient_mock,
+        overrides={"station_status": FeedError(exc=aiohttp.ClientError("boom"))},
+    )
     await coordinator.async_refresh()
+    await hass.async_block_till_done()
     assert coordinator.last_update_success is False
+    assert hass.states.get(bikes).state == STATE_UNAVAILABLE
+    assert hass.states.get(renting).state == STATE_UNAVAILABLE
+    assert hass.states.get("sensor.station_beta_bikes_available").state == (
+        STATE_UNAVAILABLE
+    )
+
+    status = load_json_fixture("station_status.json")
+    status["data"]["stations"][0]["num_bikes_available"] = 7
+    aioclient_mock.clear_requests()
+    mock_v2_feeds(aioclient_mock, overrides={"station_status": status})
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert coordinator.last_update_success is True
+    assert hass.states.get(bikes).state == "7"
+    assert hass.states.get(renting).state == "on"

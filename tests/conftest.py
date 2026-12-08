@@ -2,23 +2,43 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 from pathlib import Path
+import re
 from typing import Any
+from unittest.mock import Mock
 
+import aiohttp
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMockResponse
 
 from custom_components.gbfs.const import CONF_STATIONS, CONF_URL, DOMAIN
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
-GBFS_URL = "https://gbfs.example.com/gbfs/gbfs.json"
-FEED_BASE = "https://gbfs.example.com/gbfs/en"
+# Matches what aiohttp accepts for json(): application/json and +json types
+JSON_CONTENT_TYPE = re.compile(r"^application/(?:[\w.+-]+?\+)?json")
 
-GBFS_URL_V3 = "https://gbfs.example.com/gbfs/3.0/gbfs.json"
-FEED_BASE_V3 = "https://gbfs.example.com/gbfs/3.0"
+# The fixture feeds publish absolute URLs on this origin.
+ORIGIN = "https://gbfs.example.com"
+
+# Paths of the discovery document and of the feeds it lists
+DISCOVERY_PATH = "/gbfs/gbfs.json"
+FEED_PATH = "/gbfs/en"
+DISCOVERY_PATH_V3 = "/gbfs/3.0/gbfs.json"
+FEED_PATH_V3 = "/gbfs/3.0"
+
+GBFS_URL = f"{ORIGIN}{DISCOVERY_PATH}"
+
+GBFS_URL_V3 = f"{ORIGIN}{DISCOVERY_PATH_V3}"
+FEED_BASE_V3 = f"{ORIGIN}{FEED_PATH_V3}"
+
+# "gbfs" is the discovery document; the rest are the feeds it lists.
+FEEDS_V2 = ("gbfs", "system_information", "station_information", "station_status")
 FEEDS_V3 = (
+    "gbfs",
     "system_information",
     "vehicle_types",
     "station_information",
@@ -26,43 +46,169 @@ FEEDS_V3 = (
 )
 
 
+@dataclass(frozen=True)
+class FeedError:
+    """Make a mocked feed fail: answer with an HTTP status, or raise exc."""
+
+    status: int = 500
+    exc: Exception | None = None
+
+
+@dataclass(frozen=True)
+class FeedText:
+    """Serve a raw body with the given content type.
+
+    For invalid JSON, or valid JSON with a non-JSON content type.
+    """
+
+    text: str
+    content_type: str = "text/plain"
+
+
+# What an override replaces a feed with: its JSON payload, a raw body or a failure.
+type FeedOverride = dict[str, Any] | list[Any] | FeedError | FeedText
+
+
 def load_json_fixture(name: str) -> dict[str, Any]:
     """Load a JSON fixture from tests/fixtures."""
     return json.loads((FIXTURES_DIR / name).read_text())
 
 
-def mock_v3_feeds(aioclient_mock, *, skip: tuple[str, ...] = ()) -> None:
-    """Mock the GBFS 3.0 feed with fixture data, except feeds in skip."""
-    aioclient_mock.get(GBFS_URL_V3, json=load_json_fixture("gbfs_v3.json"))
-    for feed in FEEDS_V3:
-        if feed not in skip:
+def _mock_feeds(
+    aioclient_mock,
+    *,
+    feeds: tuple[str, ...],
+    discovery_path: str,
+    feed_path: str,
+    fixture_suffix: str,
+    base_url: str,
+    skip: tuple[str, ...],
+    overrides: dict[str, FeedOverride] | None,
+) -> None:
+    overrides = overrides or {}
+    unknown = (set(skip) | set(overrides)) - set(feeds)
+    if unknown:
+        # A typo would otherwise silently leave the default feed in place.
+        raise ValueError(f"Unknown feeds {sorted(unknown)}, expected {feeds}")
+    if both := set(skip) & set(overrides):
+        raise ValueError(f"Feeds {sorted(both)} are both skipped and overridden")
+
+    for feed in feeds:
+        if feed in skip:
+            continue
+        path = discovery_path if feed == "gbfs" else f"{feed_path}/{feed}.json"
+        url = base_url + path
+        override = overrides.get(feed)
+        if isinstance(override, FeedError):
+            aioclient_mock.get(url, status=override.status, exc=override.exc)
+        elif isinstance(override, FeedText):
             aioclient_mock.get(
-                f"{FEED_BASE_V3}/{feed}.json", json=load_json_fixture(f"{feed}_v3.json")
+                url,
+                text=override.text,
+                headers={"Content-Type": override.content_type},
             )
+        elif override is not None:
+            aioclient_mock.get(url, json=override)
+        else:
+            # Point the absolute feed URLs of gbfs.json at base_url.
+            text = (FIXTURES_DIR / f"{feed}{fixture_suffix}.json").read_text()
+            aioclient_mock.get(url, json=json.loads(text.replace(ORIGIN, base_url)))
+
+
+def mock_v2_feeds(
+    aioclient_mock,
+    *,
+    base_url: str = ORIGIN,
+    skip: tuple[str, ...] = (),
+    overrides: dict[str, FeedOverride] | None = None,
+) -> None:
+    """Mock a GBFS 1.x/2.x system with fixture data.
+
+    The system lives at base_url (another host mocks an independent system).
+    Feeds named in skip are not registered; feeds named in overrides answer
+    with the given payload, FeedText or FeedError instead of the fixture. A
+    "gbfs" override is served as given: its feed URLs aren't rewritten for
+    base_url.
+
+    The first matching registration answers a request, so to re-mock a feed
+    after setup call aioclient_mock.clear_requests() first, which also drops
+    the other registrations.
+    """
+    _mock_feeds(
+        aioclient_mock,
+        feeds=FEEDS_V2,
+        discovery_path=DISCOVERY_PATH,
+        feed_path=FEED_PATH,
+        fixture_suffix="",
+        base_url=base_url,
+        skip=skip,
+        overrides=overrides,
+    )
+
+
+def mock_v3_feeds(
+    aioclient_mock,
+    *,
+    base_url: str = ORIGIN,
+    skip: tuple[str, ...] = (),
+    overrides: dict[str, FeedOverride] | None = None,
+) -> None:
+    """Mock a GBFS 3.0 system with fixture data; see mock_v2_feeds."""
+    _mock_feeds(
+        aioclient_mock,
+        feeds=FEEDS_V3,
+        discovery_path=DISCOVERY_PATH_V3,
+        feed_path=FEED_PATH_V3,
+        fixture_suffix="_v3",
+        base_url=base_url,
+        skip=skip,
+        overrides=overrides,
+    )
+
+
+@pytest.fixture(autouse=True)
+def enforce_json_content_type(monkeypatch) -> None:
+    """Make mocked responses check json(content_type=...) like aiohttp does.
+
+    The stock mock ignores the argument, so it can't tell a client that
+    accepts any content type from one that insists on application/json. Any
+    falsy content_type disables the check. A response without a Content-Type
+    header counts as JSON, since json= mocks set none.
+    """
+    original = AiohttpClientMockResponse.json
+
+    async def strict_json(
+        self, encoding=None, content_type="application/json", **kwargs
+    ) -> Any:
+        actual = (self.content_type or "application/json").split(";")[0].strip().lower()
+        if content_type:
+            expected = content_type.lower()
+            if expected == "application/json":
+                # Also application/problem+json and the like
+                matches = JSON_CONTENT_TYPE.match(actual)
+            else:
+                matches = expected in actual
+            if not matches:
+                raise aiohttp.ContentTypeError(
+                    Mock(real_url=self.url),
+                    (),
+                    message=f"Attempt to decode JSON with unexpected mimetype: {actual}",
+                )
+        return await original(self, encoding=encoding, **kwargs)
+
+    monkeypatch.setattr(AiohttpClientMockResponse, "json", strict_json)
 
 
 @pytest.fixture
 def mock_feeds(aioclient_mock):
-    """Mock the four GBFS feeds with fixture data."""
-    aioclient_mock.get(GBFS_URL, json=load_json_fixture("gbfs.json"))
-    aioclient_mock.get(
-        f"{FEED_BASE}/system_information.json",
-        json=load_json_fixture("system_information.json"),
-    )
-    aioclient_mock.get(
-        f"{FEED_BASE}/station_information.json",
-        json=load_json_fixture("station_information.json"),
-    )
-    aioclient_mock.get(
-        f"{FEED_BASE}/station_status.json",
-        json=load_json_fixture("station_status.json"),
-    )
+    """Mock a GBFS 2.x system, with the four feeds, from fixture data."""
+    mock_v2_feeds(aioclient_mock)
     return aioclient_mock
 
 
 @pytest.fixture
 def mock_feeds_v3(aioclient_mock):
-    """Mock a GBFS 3.0 feed, including vehicle types, with fixture data."""
+    """Mock a GBFS 3.0 system, including vehicle types, from fixture data."""
     mock_v3_feeds(aioclient_mock)
     return aioclient_mock
 
