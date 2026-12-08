@@ -3,5 +3,25 @@ set -e
 
 cd "$(dirname "$0")/.."
 
-python3 -m pip install --upgrade pip
-python3 -m pip install -r requirements.txt
+# --uploaded-prior-to P14D needs pip 26.1 or later. Don't upgrade pip here:
+# that would install a release published minutes ago.
+pip_version="$(python3 -m pip --version 2>/dev/null | sed -nE 's/^pip ([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p' | head -n 1)" || true
+pip_major="${pip_version%%.*}"
+pip_minor="${pip_version#*.}"
+pip_minor="${pip_minor%%.*}"
+pip_ok=0
+case "$pip_major$pip_minor" in
+  "" | *[!0-9]*) ;;
+  *)
+    if [ "$pip_major" -gt 26 ] || { [ "$pip_major" -eq 26 ] && [ "$pip_minor" -ge 1 ]; }; then
+      pip_ok=1
+    fi
+    ;;
+esac
+if [ "$pip_ok" -ne 1 ]; then
+  echo "scripts/setup needs pip 26.1 or later (found: ${pip_version:-pip not found or unreadable}). Use the dev container, or create a new virtual environment with Python 3.14.10 or later, which includes it." >&2
+  exit 1
+fi
+
+# Install only releases at least 14 days old, like Renovate's minimumReleaseAge.
+python3 -m pip install --uploaded-prior-to P14D -r requirements.txt
