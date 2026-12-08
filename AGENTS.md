@@ -199,7 +199,7 @@ For new numeric measurements, choose Home Assistant device class, unit, and `sta
 
 - Keep runtime dependencies minimal and justified; prefer Home Assistant-provided facilities.
 - Dependency updates are managed by Renovate. Review compatibility and CI results rather than accepting automated updates blindly.
-- Renovate caps Python (`allowedVersions` in `renovate.json`) at the version Home Assistant requires. A Home Assistant update that fails to install because its `requires-python` rose is the signal to raise the cap; then move the dev container, workflows, Ruff `target-version` and this file's Python mentions together.
+- Renovate caps Python (`allowedVersions` in `renovate.json`) at the version Home Assistant requires; the whole project, docs build included, uses that one version. A Home Assistant update that fails to install because its `requires-python` rose is the signal to raise the cap; then move the dev container, both workflows, Ruff `target-version`, the docs lock (re-lock `docs/requirements.txt` on the new version) and the Python mentions in this file, `docs/development.md` and `docs/requirements.in` together.
 - GitHub Actions validates tests/style, Home Assistant/HACS metadata, documentation, and releases.
 - Releases are automated by release-please, which keeps the version in `custom_components/gbfs/manifest.json`; see [Versions and releases](#versions-and-releases).
 

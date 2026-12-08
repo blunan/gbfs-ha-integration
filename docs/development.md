@@ -174,7 +174,7 @@ To validate links and formatting strictly (matching CI):
 
 ### Updating documentation dependencies
 
-Dependency hashes are pinned in `docs/requirements.txt` from `docs/requirements.in`. To upgrade, update the version in `docs/requirements.in` and re-lock using the command specified in the file's header.
+Dependency hashes are pinned in `docs/requirements.txt` from `docs/requirements.in`. To upgrade, update the version in `docs/requirements.in` and re-lock using the command specified in the file's header. Renovate ignores both files (`ignorePaths` in `renovate.json`): it would bump the hashed pins one package at a time instead of resolving them together, and it can't re-run the lock command with its Python version and `--uploaded-prior-to` cutoff.
 
 The lock is resolved on the Python version that `.github/workflows/docs.yml` installs; change both together.
 
@@ -197,7 +197,10 @@ GitHub Actions runs automated checks on every pull request and push to `main`:
 - Minor and patch updates are grouped into a single pull request.
 - Pinned actions use immutable commit hashes.
 - Only releases at least 14 days old are proposed.
-- Python stays at the version Home Assistant requires: `allowedVersions` caps the dev container image and the CI `python-version` below 3.15. When a Home Assistant update fails CI because it needs a newer Python, raise the cap. Renovate then opens a `Python` pull request; bump `target-version` in `pyproject.toml` in it.
+- Python stays at the version Home Assistant requires, docs build included: `allowedVersions` caps the dev container image and the CI `python-version` below 3.15. When a Home Assistant update fails CI because it needs a newer Python, raise the cap. Renovate then opens a `Python` pull request; in it:
+    - Bump `target-version` in `pyproject.toml`.
+    - Re-lock `docs/requirements.txt` on the new version; see [Updating documentation dependencies](#updating-documentation-dependencies).
+    - Update the Python version on this page, in `AGENTS.md` and in the lock command in `docs/requirements.in`.
 - All dependency pull requests require manual review and passing CI before merging.
 - Updates are titled `chore(deps):` and release nothing: the integration has no runtime dependencies, so they only change development tooling.
 
