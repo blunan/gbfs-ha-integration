@@ -186,7 +186,7 @@ GitHub Actions runs automated checks on every pull request and push to `main`:
 |---|---|---|
 | **Test** (`test.yml`) | Pull requests, pushes to `main` | Runs Ruff linter, formatting checks, and full pytest suite on Python 3.14. |
 | **Validate** (`validate.yml`) | Pull requests, pushes, daily schedule | Runs Home Assistant `hassfest` validation and HACS repository checks. |
-| **Docs** (`docs.yml`) | Pull requests modifying docs | Runs `mkdocs build --strict`. Pushes to `main` deploy the site to GitHub Pages. |
+| **Docs** (`docs.yml`) | Pull requests, pushes to `main` that change the docs site, manual runs | Runs `mkdocs build --strict`. Runs on `main` also deploy the site to GitHub Pages. |
 | **Release** (`release.yml`) | Pushes to `main` | Runs release-please, which keeps the release pull request up to date and, once it's merged, tags the version and publishes the GitHub release. |
 
 ## Dependency updates
@@ -199,8 +199,8 @@ GitHub Actions runs automated checks on every pull request and push to `main`:
 - Only releases at least 14 days old are proposed.
 - Python stays at the version Home Assistant requires, docs build included: `allowedVersions` caps the dev container image and the CI `python-version` below 3.15. When a Home Assistant update fails CI because it needs a newer Python, raise the cap. Renovate then opens a `Python` pull request; in it:
     - Bump `target-version` in `pyproject.toml`.
-    - Re-lock `docs/requirements.txt` on the new version; see [Updating documentation dependencies](#updating-documentation-dependencies).
-    - Update the Python version on this page, in `AGENTS.md` and in the lock command in `docs/requirements.in`.
+    - Change the image in the lock command in `docs/requirements.in` to the new version, then re-lock `docs/requirements.txt` with it; see [Updating documentation dependencies](#updating-documentation-dependencies).
+    - Update the Python version on this page and in `AGENTS.md`.
 - All dependency pull requests require manual review and passing CI before merging.
 - Updates are titled `chore(deps):` and release nothing: the integration has no runtime dependencies, so they only change development tooling.
 

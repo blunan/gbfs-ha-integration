@@ -22,7 +22,7 @@
       "groupName": "GitHub Actions"
     },
     {
-      "description": "Python upgrades need Home Assistant support first: bump target-version in pyproject.toml in the same PR",
+      "description": "Python upgrades need Home Assistant support first; do the manual steps under Dependency updates in docs/development.md in the same PR",
       "matchPackageNames": [
         "actions/python-versions",
         "mcr.microsoft.com/devcontainers/python"
