@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
-from custom_components.gbfs.const import DOMAIN
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.gbfs.const import CONF_STATIONS, CONF_URL, DOMAIN
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .conftest import FEED_BASE, load_json_fixture
+from .conftest import DISCOVERY_PATH, load_json_fixture, mock_v2_feeds
+
+# A second, independent system
+OTHER_ORIGIN = "https://other.example.com"
 
 
 async def _setup(hass: HomeAssistant, config_entry) -> None:
@@ -36,6 +43,9 @@ async def test_sensor_values(hass: HomeAssistant, mock_feeds, config_entry) -> N
 
     # Station 3 was not selected: its entities are not created
     assert hass.states.get("sensor.station_gamma_bikes_available") is None
+
+    # The feed publishes no e-bike count: that sensor does not exist
+    assert hass.states.get("sensor.station_alpha_e_bikes_available") is None
 
 
 async def test_sensor_values_v3(
@@ -87,30 +97,13 @@ async def test_bikes_sensor_exposes_location(
     assert "latitude" not in docks.attributes
 
 
-async def test_ebikes_sensor_not_created_without_feed_support(
-    hass: HomeAssistant, mock_feeds, config_entry
-) -> None:
-    """Ecobici-style feed does not publish e-bikes: entity does not exist."""
-    await _setup(hass, config_entry)
-    assert hass.states.get("sensor.station_alpha_e_bikes_available") is None
-
-
 async def test_ebikes_sensor_created_when_feed_publishes_it(
-    hass: HomeAssistant, mock_feeds, config_entry
+    hass: HomeAssistant, aioclient_mock, config_entry
 ) -> None:
     """With num_ebikes_available in the feed, the entity is created."""
-    mock_feeds.clear_requests()
-    mock_feeds.get(
-        "https://gbfs.example.com/gbfs/gbfs.json",
-        json=load_json_fixture("gbfs.json"),
-    )
-    mock_feeds.get(
-        f"{FEED_BASE}/station_information.json",
-        json=load_json_fixture("station_information.json"),
-    )
-    mock_feeds.get(
-        f"{FEED_BASE}/station_status.json",
-        json=load_json_fixture("station_status_ebikes.json"),
+    mock_v2_feeds(
+        aioclient_mock,
+        overrides={"station_status": load_json_fixture("station_status_ebikes.json")},
     )
 
     await _setup(hass, config_entry)
@@ -123,24 +116,91 @@ async def test_ebikes_sensor_created_when_feed_publishes_it(
 
 
 async def test_device_identifiers_scoped_per_entry(
-    hass: HomeAssistant, mock_feeds, config_entry
+    hass: HomeAssistant,
+    aioclient_mock,
+    config_entry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
 ) -> None:
-    """Device identifiers include the entry_id: two feeds with the same station_id do not collide."""
+    """Two systems that reuse station IDs get scoped devices and separate entities."""
+    other_url = f"{OTHER_ORIGIN}{DISCOVERY_PATH}"
+    other_status = load_json_fixture("station_status.json")
+    other_status["data"]["stations"][0]["num_bikes_available"] = 4
+    mock_v2_feeds(aioclient_mock)
+    mock_v2_feeds(
+        aioclient_mock,
+        base_url=OTHER_ORIGIN,
+        overrides={"station_status": other_status},
+    )
+    other_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Other Bikes",
+        data={CONF_URL: other_url},
+        options={CONF_STATIONS: ["1", "2"]},
+        unique_id=other_url,
+    )
+    other_entry.add_to_hass(hass)
+
+    # The first config entry setup loads the domain, which sets up both entries
+    await _setup(hass, config_entry)
+    assert other_entry.state is ConfigEntryState.LOADED
+
+    entries = (config_entry, other_entry)
+    devices = []
+    for entry in entries:
+        # The identifier format is the registry contract: changing it needs a migration
+        device = device_registry.async_get_device_by_identifier(
+            (DOMAIN, f"{entry.entry_id}_1"), entry.entry_id
+        )
+        assert device is not None
+        assert device.name == "Station Alpha"
+        assert device.config_entry_id == entry.entry_id
+        assert device.identifiers == {(DOMAIN, f"{entry.entry_id}_1")}
+        devices.append(device)
+    # Sanity check: one device per entry for the shared station ID
+    assert devices[0].id != devices[1].id
+    assert not device_registry.async_get_devices(identifiers={(DOMAIN, "1")})
+    assert {
+        identifier
+        for device in device_registry.devices
+        for identifier in device.identifiers
+    } == {
+        (DOMAIN, f"{entry.entry_id}_{station_id}")
+        for entry in entries
+        for station_id in ("1", "2")
+    }
+
+    # Entity unique IDs are unique per platform across entries: an unscoped one
+    # would collide, and Home Assistant would skip the second entry's entity
+    for entry, bikes in zip(entries, ("9", "4"), strict=True):
+        entity_id = entity_registry.async_get_entity_id(
+            "sensor", DOMAIN, f"{entry.entry_id}_1_bikes_available"
+        )
+        assert hass.states.get(entity_id).state == bikes
+
+
+async def test_selected_station_missing_from_status(
+    hass: HomeAssistant, aioclient_mock, config_entry
+) -> None:
+    """A station absent from station_status.json is unavailable, the others work."""
+    status = load_json_fixture("station_status.json")
+    status["data"]["stations"] = [
+        station
+        for station in status["data"]["stations"]
+        if station["station_id"] != "2"
+    ]
+    mock_v2_feeds(aioclient_mock, overrides={"station_status": status})
+
     await _setup(hass, config_entry)
 
-    device_registry = dr.async_get(hass)
-    device = device_registry.async_get_device_by_identifier(
-        (DOMAIN, f"{config_entry.entry_id}_1"), config_entry.entry_id
-    )
-    assert device is not None
-    assert device.name == "Station Alpha"
-    # The unscoped identifier (previous format) must not exist
-    assert (
-        device_registry.async_get_device_by_identifier(
-            (DOMAIN, "1"), config_entry.entry_id
-        )
-        is None
-    )
+    for entity_id in (
+        "sensor.station_beta_bikes_available",
+        "sensor.station_beta_occupancy",
+        "binary_sensor.station_beta_renting",
+    ):
+        assert hass.states.get(entity_id).state == STATE_UNAVAILABLE
+    assert hass.states.get("sensor.station_alpha_bikes_available").state == "9"
+    assert hass.states.get("binary_sensor.station_alpha_renting").state == "on"
 
 
 async def test_binary_sensors(hass: HomeAssistant, mock_feeds, config_entry) -> None:

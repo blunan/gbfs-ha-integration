@@ -1,11 +1,68 @@
-"""Tests for removing GBFS station devices."""
+"""Tests for GBFS entry setup, unload and station device removal."""
 
 from __future__ import annotations
 
+import pytest
+
 from custom_components.gbfs.const import CONF_STATIONS, DOMAIN
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
+
+from .conftest import FeedError, FeedOverride, FeedText, mock_v2_feeds
+
+
+@pytest.mark.parametrize(
+    ("station_status", "message"),
+    [
+        (FeedError(500), "station_status.json: 500"),
+        (FeedText("{not json", content_type="application/json"), "Invalid JSON in"),
+        (FeedText("[]", content_type="application/json"), "Unexpected response in"),
+    ],
+    ids=["http_500", "invalid_json", "top_level_list"],
+)
+async def test_setup_retry_when_first_refresh_fails(
+    hass: HomeAssistant,
+    aioclient_mock,
+    config_entry,
+    caplog,
+    station_status: FeedOverride,
+    message: str,
+) -> None:
+    """If the first station_status poll fails or is unusable, setup is retried."""
+    mock_v2_feeds(aioclient_mock, overrides={"station_status": station_status})
+
+    assert not await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+    # The failure is mapped to GbfsError, not a raw exception the coordinator caught
+    assert message in caplog.text
+    assert "Unexpected error" not in caplog.text
+    assert hass.states.get("sensor.station_alpha_bikes_available") is None
+
+
+async def test_unload_entry(hass: HomeAssistant, mock_feeds, config_entry) -> None:
+    """Unloading an entry removes its platforms; the registry entries stay."""
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.LOADED
+    entity_ids = (
+        "sensor.station_alpha_bikes_available",
+        "binary_sensor.station_alpha_renting",
+    )
+    assert hass.states.get(entity_ids[0]).state == "9"
+
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.NOT_LOADED
+    for entity_id in entity_ids:
+        state = hass.states.get(entity_id)
+        assert state.state == STATE_UNAVAILABLE
+        assert state.attributes["restored"] is True
 
 
 async def test_remove_device(
