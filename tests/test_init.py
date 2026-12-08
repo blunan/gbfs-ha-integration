@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from custom_components.gbfs.const import CONF_STATIONS, DOMAIN
@@ -11,7 +13,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 
-from .conftest import FeedError, FeedOverride, FeedText, mock_v2_feeds
+from .conftest import (
+    MALFORMED_FEEDS,
+    FeedError,
+    FeedOverride,
+    FeedText,
+    load_json_fixture,
+    mock_v2_feeds,
+    mock_v3_feeds,
+)
 
 
 @pytest.mark.parametrize(
@@ -42,6 +52,63 @@ async def test_setup_retry_when_first_refresh_fails(
     assert message in caplog.text
     assert "Unexpected error" not in caplog.text
     assert hass.states.get("sensor.station_alpha_bikes_available") is None
+
+
+@pytest.mark.parametrize(("overrides", "message"), MALFORMED_FEEDS)
+async def test_setup_retry_when_station_information_unusable(
+    hass: HomeAssistant,
+    aioclient_mock,
+    config_entry,
+    caplog,
+    overrides: dict[str, FeedOverride],
+    message: str,
+) -> None:
+    """Malformed discovery or station metadata is a mapped error, so setup retries."""
+    mock_v2_feeds(aioclient_mock, overrides=overrides)
+
+    assert not await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+    assert message in caplog.text
+    assert "Unexpected error" not in caplog.text
+
+
+@pytest.mark.parametrize("url", [7, ["x"], {"a": 1}], ids=["int", "list", "dict"])
+async def test_setup_ignores_non_string_vehicle_types_url(
+    hass: HomeAssistant, aioclient_mock, config_entry_v3, caplog, url: Any
+) -> None:
+    """An unusable URL for the optional vehicle_types feed doesn't fail setup."""
+    discovery = load_json_fixture("gbfs_v3.json")
+    for feed in discovery["data"]["feeds"]:
+        if feed["name"] == "vehicle_types":
+            feed["url"] = url
+    mock_v3_feeds(aioclient_mock, overrides={"gbfs": discovery})
+
+    assert await hass.config_entries.async_setup(config_entry_v3.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry_v3.state is ConfigEntryState.LOADED
+    assert "Unexpected error" not in caplog.text
+    assert hass.states.get("sensor.station_alpha_bikes_available").state == "9"
+    # Without the vehicle types, e-bikes can't be counted: no sensor
+    assert hass.states.get("sensor.station_alpha_e_bikes_available") is None
+
+
+async def test_setup_with_no_stations_in_feed(
+    hass: HomeAssistant, aioclient_mock, config_entry
+) -> None:
+    """An empty station list is valid for setup: the entry loads."""
+    mock_v2_feeds(
+        aioclient_mock,
+        overrides={"station_information": {"data": {"stations": []}}},
+    )
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert config_entry.runtime_data.station_info == {}
 
 
 async def test_unload_entry(hass: HomeAssistant, mock_feeds, config_entry) -> None:

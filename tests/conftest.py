@@ -69,6 +69,74 @@ class FeedText:
 type FeedOverride = dict[str, Any] | list[Any] | FeedError | FeedText
 
 
+def _gbfs_feeds(*feeds: dict[str, Any]) -> dict[str, Any]:
+    return {"data": {"en": {"feeds": list(feeds)}}}
+
+
+_STATION_STATUS = {
+    "name": "station_status",
+    "url": f"{ORIGIN}{FEED_PATH}/station_status.json",
+}
+
+# Payloads the feed fetch rejects as InvalidFeed: (overrides, message)
+MALFORMED_FEEDS = [
+    pytest.param(
+        {"station_information": {}},
+        "Malformed station_information.json: 'data'",
+        id="missing_data",
+    ),
+    pytest.param(
+        {"station_information": {"data": {"stations": None}}},
+        "Malformed station_information.json: 'stations' is not a list",
+        id="stations_null",
+    ),
+    pytest.param(
+        {"station_information": {"data": {"stations": {"1": {"station_id": "1"}}}}},
+        "Malformed station_information.json: 'stations' is not a list",
+        id="stations_object",
+    ),
+    pytest.param(
+        {"station_information": FeedText("[]", "application/json")},
+        "Unexpected response in",
+        id="top_level_list",
+    ),
+    pytest.param(
+        {
+            "gbfs": _gbfs_feeds(
+                {"name": ["station_information"], "url": "https://x/si.json"},
+                _STATION_STATUS,
+            )
+        },
+        "The GBFS feed does not publish station_information",
+        id="unhashable_feed_name",
+    ),
+    pytest.param(
+        {
+            "gbfs": _gbfs_feeds(
+                {"name": "station_information", "url": 7}, _STATION_STATUS
+            )
+        },
+        "The GBFS feed does not publish station_information",
+        id="non_string_feed_url",
+    ),
+]
+
+# Valid for setup, which keeps going with no stations, but unusable for a flow
+UNUSABLE_STATION_LISTS = [
+    pytest.param({"station_information": {"data": {"stations": []}}}, id="empty_list"),
+    pytest.param(
+        {"station_information": {"data": {"stations": [{"name": "No ID"}, 5]}}},
+        id="no_usable_records",
+    ),
+]
+
+# Every payload a flow rejects: the malformed ones and the unusable lists
+INVALID_FEEDS = [
+    pytest.param(param.values[0], id=param.id)
+    for param in (*MALFORMED_FEEDS, *UNUSABLE_STATION_LISTS)
+]
+
+
 def load_json_fixture(name: str) -> dict[str, Any]:
     """Load a JSON fixture from tests/fixtures."""
     return json.loads((FIXTURES_DIR / name).read_text())

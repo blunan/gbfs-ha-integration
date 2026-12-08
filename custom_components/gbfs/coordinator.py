@@ -55,6 +55,33 @@ async def async_fetch_json(session: aiohttp.ClientSession, url: str) -> dict[str
     return data
 
 
+async def async_fetch_stations(
+    session: aiohttp.ClientSession, url: str, language: str | None
+) -> tuple[dict[str, str], list[dict[str, Any]]]:
+    """Fetch the feed list and the usable station_information records.
+
+    Records that aren't dicts or have no station_id are dropped. An empty result
+    is valid here: callers decide what it means. Raises only CannotConnect or
+    InvalidFeed, so a malformed payload never escapes as a raw KeyError or
+    TypeError.
+    """
+    discovery = await async_fetch_json(session, url)
+    feeds = resolve_feeds(discovery, language)
+
+    info = await async_fetch_json(session, feeds[FEED_STATION_INFORMATION])
+    try:
+        stations = info["data"]["stations"]
+        if not isinstance(stations, list):
+            raise TypeError("'stations' is not a list")
+    except (KeyError, TypeError) as err:
+        raise InvalidFeed(f"Malformed station_information.json: {err}") from err
+    return feeds, [
+        station
+        for station in stations
+        if isinstance(station, dict) and "station_id" in station
+    ]
+
+
 def _pick_language[T](items: Iterable[tuple[Any, T]], language: str | None) -> T | None:
     """Select the item matching the requested language subtag, or the first item."""
     items = list(items)
@@ -90,10 +117,14 @@ def resolve_feeds(
         if feeds_list is None:
             raise InvalidFeed("gbfs.json does not contain any feed list")
 
+    # Entries with a non-string name or URL are unusable: a URL that isn't text
+    # would otherwise reach the HTTP client and raise a raw TypeError.
     feeds = {
         feed["name"]: feed["url"]
         for feed in feeds_list
-        if isinstance(feed, dict) and "name" in feed and "url" in feed
+        if isinstance(feed, dict)
+        and isinstance(feed.get("name"), str)
+        and isinstance(feed.get("url"), str)
     }
     for required in (FEED_STATION_INFORMATION, FEED_STATION_STATUS):
         if required not in feeds:
@@ -229,20 +260,13 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
     async def _async_setup(self) -> None:
         """Perform initial feed discovery and load station metadata."""
         try:
-            discovery = await async_fetch_json(self._session, self._url)
-            self._feeds = resolve_feeds(discovery, self.hass.config.language)
-            info = await async_fetch_json(
-                self._session, self._feeds[FEED_STATION_INFORMATION]
+            self._feeds, stations = await async_fetch_stations(
+                self._session, self._url, self.hass.config.language
             )
-            stations = info["data"]["stations"]
         except GbfsError as err:
             raise UpdateFailed(str(err)) from err
-        except (KeyError, TypeError) as err:
-            raise UpdateFailed(f"Malformed station_information.json: {err}") from err
         self.station_info = {
-            str(station["station_id"]): station
-            for station in stations
-            if isinstance(station, dict) and "station_id" in station
+            str(station["station_id"]): station for station in stations
         }
         self.ebike_types = await self._async_ebike_types()
 

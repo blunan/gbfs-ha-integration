@@ -21,7 +21,8 @@
     },
     "error": {
       "cannot_connect": "Failed to connect to the feed",
-      "invalid_feed": "The URL does not point to a valid GBFS feed"
+      "invalid_feed": "The URL does not point to a valid GBFS feed",
+      "no_stations": "Select at least one station"
     },
     "abort": {
       "already_configured": "This GBFS feed is already configured"
@@ -35,6 +36,13 @@
           "stations": "Stations"
         }
       }
+    },
+    "error": {
+      "no_stations": "Select at least one station"
+    },
+    "abort": {
+      "cannot_connect": "Failed to connect to the feed",
+      "invalid_feed": "The URL does not point to a valid GBFS feed"
     }
   },
   "entity": {

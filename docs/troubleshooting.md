@@ -52,7 +52,7 @@ When enabled, logs record network response times (`Finished fetching gbfs data i
 
 ## Startup retries
 
-If the initial connection to `gbfs.json` or `station_information.json` fails during startup, Home Assistant retries connection with exponential backoff. The entry initializes automatically once the feed responds.
+If the initial connection to `gbfs.json` or `station_information.json` fails during startup, Home Assistant retries connection with exponential backoff. The entry initializes automatically once the feed responds. **Configure** still opens during retries, as long as the feed is reachable.
 
 ## All entities are unavailable
 
@@ -78,11 +78,12 @@ The operator omitted this station from `station_status.json`, typically due to m
 
 - **E-bikes available:** Only created if the feed reports `num_ebikes_available` or defines e-bike types in `vehicle_types.json`.
 - **Disabled counts:** `bikes_disabled` and `docks_disabled` are created only if the operator publishes those fields.
+- **E-bikes after a failed fetch:** `vehicle_types.json` is fetched once when the entry loads. If that fetch fails, the log shows the warning `Not counting e-bikes by vehicle type: <error>` and feeds that report e-bikes only through vehicle types get no **E-bikes available** sensor. Reload the entry after the feed recovers.
 - **Operator updates:** If an operator recently added new fields, reload the integration to discover them: open the three-dots menu on the integration card and select **Reload**.
 
 ## Stations missing from selection or renamed
 
-Station names, locations, and the selectable station list are loaded once when the integration initializes. If the operator renames or adds stations, reload the integration to update metadata: open the three-dots menu on the integration card and select **Reload**.
+**Configure** fetches the feed each time it opens, so added and renamed stations appear there without a reload: go to **Settings** > **Devices & services** > **GBFS** and select **Configure**. Names and locations on entities and devices load when the integration initializes, so a renamed station keeps its old name there until you reload: open the three-dots menu on the integration card and select **Reload**.
 
 ## Station missing on map card
 
@@ -96,7 +97,7 @@ Station sensor values reflect data published by the operator. If the **Last repo
 
 When a station is unselected in **Configure**, Home Assistant retains its device in an unavailable state to preserve history and automations:
 
-1. Ensure the station is unchecked in **Configure** on the integration card.
+1. Select **Configure** on the integration card and save. A station the feed no longer publishes is dropped from the selection; otherwise, make sure it's unchecked.
 2. Open the station's device page, open the three-dots menu, and select **Delete**.
 
 ## Reporting issues { #report-a-problem }
