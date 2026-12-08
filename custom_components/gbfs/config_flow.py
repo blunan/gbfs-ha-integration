@@ -25,7 +25,6 @@ from .const import (
     CONF_URL,
     DOMAIN,
     EXAMPLE_URL,
-    FEED_STATION_INFORMATION,
     FEED_SYSTEM_INFORMATION,
     CannotConnect,
     GbfsError,
@@ -34,8 +33,8 @@ from .const import (
 from .coordinator import (
     GbfsConfigEntry,
     async_fetch_json,
+    async_fetch_stations,
     localized_text,
-    resolve_feeds,
 )
 
 
@@ -47,9 +46,15 @@ def _normalize_url(url: str) -> str:
     ).rstrip("/")
 
 
-def _station_label(station: dict[str, Any], language: str | None) -> str:
-    """Return station name for the selector, or station ID if unnamed."""
-    return localized_text(station.get("name"), language) or str(station["station_id"])
+def _station_labels(
+    stations: list[dict[str, Any]], language: str | None
+) -> dict[str, str]:
+    """Map station IDs to selector labels: the localized name, or the ID if unnamed."""
+    return {
+        str(station["station_id"]): localized_text(station.get("name"), language)
+        or str(station["station_id"])
+        for station in stations
+    }
 
 
 USER_SCHEMA = vol.Schema(
@@ -108,26 +113,22 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
 
             session = async_get_clientsession(self.hass)
             try:
-                discovery = await async_fetch_json(session, url)
-                feeds = resolve_feeds(discovery, self.hass.config.language)
-                info = await async_fetch_json(session, feeds[FEED_STATION_INFORMATION])
-                stations = info["data"]["stations"]
-                if not isinstance(stations, list) or not stations:
-                    raise InvalidFeed("station_information.json has no stations")
+                feeds, stations = await async_fetch_stations(
+                    session, url, self.hass.config.language
+                )
             except CannotConnect:
                 errors["base"] = "cannot_connect"
-            except InvalidFeed, KeyError, TypeError:
+            except InvalidFeed:
                 errors["base"] = "invalid_feed"
             else:
-                self._url = url
-                language = self.hass.config.language
-                self._stations = {
-                    str(station["station_id"]): _station_label(station, language)
-                    for station in stations
-                    if isinstance(station, dict) and "station_id" in station
-                }
-                self._title = await self._async_system_name(session, feeds)
-                return await self.async_step_stations()
+                if stations:
+                    self._url = url
+                    self._stations = _station_labels(
+                        stations, self.hass.config.language
+                    )
+                    self._title = await self._async_system_name(session, feeds)
+                    return await self.async_step_stations()
+                errors["base"] = "invalid_feed"
 
         return self.async_show_form(
             step_id="user",
@@ -153,14 +154,19 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Handle station selection step."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(
-                title=self._title,
-                data={CONF_URL: self._url},
-                options={CONF_STATIONS: user_input[CONF_STATIONS]},
-            )
+            if user_input[CONF_STATIONS]:
+                return self.async_create_entry(
+                    title=self._title,
+                    data={CONF_URL: self._url},
+                    options={CONF_STATIONS: user_input[CONF_STATIONS]},
+                )
+            errors[CONF_STATIONS] = "no_stations"
         return self.async_show_form(
-            step_id="stations", data_schema=_stations_schema(self._stations)
+            step_id="stations",
+            data_schema=_stations_schema(self._stations),
+            errors=errors,
         )
 
     @staticmethod
@@ -172,24 +178,46 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
 class GbfsOptionsFlow(OptionsFlow):
     """Handle GBFS options flow to add or remove stations."""
 
+    def __init__(self) -> None:
+        self._stations: dict[str, str] | None = None
+
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        if user_input is not None:
-            return self.async_create_entry(
-                data={CONF_STATIONS: user_input[CONF_STATIONS]}
-            )
+        # Fetch the feed instead of using the loaded coordinator: there is none
+        # while the entry isn't loaded, which is when the selection may need fixing.
+        if self._stations is None:
+            language = self.hass.config.language
+            try:
+                _, stations = await async_fetch_stations(
+                    async_get_clientsession(self.hass),
+                    self.config_entry.data[CONF_URL],
+                    language,
+                )
+            except CannotConnect:
+                return self.async_abort(reason="cannot_connect")
+            except InvalidFeed:
+                return self.async_abort(reason="invalid_feed")
+            if not stations:
+                return self.async_abort(reason="invalid_feed")
+            self._stations = _station_labels(stations, language)
 
-        coordinator = self.config_entry.runtime_data
-        stations = {
-            station_id: coordinator.station_name(station_id) or station_id
-            for station_id in coordinator.station_info
-        }
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if user_input[CONF_STATIONS]:
+                return self.async_create_entry(
+                    data={CONF_STATIONS: user_input[CONF_STATIONS]}
+                )
+            errors[CONF_STATIONS] = "no_stations"
+
+        # Retired stations are neither offered nor preselected
         selected = [
             station_id
             for station_id in self.config_entry.options.get(CONF_STATIONS, [])
-            if station_id in stations
+            if station_id in self._stations
         ]
         return self.async_show_form(
-            step_id="init", data_schema=_stations_schema(stations, selected)
+            step_id="init",
+            data_schema=_stations_schema(self._stations, selected),
+            errors=errors,
         )

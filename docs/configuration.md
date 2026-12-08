@@ -52,7 +52,7 @@ If initial validation fails, the dialog displays one of the following errors:
 
 ### Step 2: station selection
 
-Select one or more stations from the alphabetized multi-select list, then select **Submit**.
+Select one or more stations from the alphabetized multi-select list, then select **Submit**. An empty selection is rejected with **Select at least one station**.
 
 !!! tip "Large systems"
     Major systems have hundreds or thousands of stations. Search by station name or code (e.g., *CE-003 Reforma - Insurgentes*) as shown in the operator's app.
@@ -75,9 +75,18 @@ You can modify your tracked stations at any time without reinstalling:
 2. Select **Configure** on the integration entry.
 3. Check or uncheck stations in the list, then select **Submit**.
 
+**Configure** fetches the feed each time it opens:
+
+- **Live list:** it fetches `gbfs.json` and `station_information.json`, so the list shows the stations the feed publishes now, with their current names, including stations added after setup.
+- **Works before load:** it opens whether or not the entry is loaded, including while Home Assistant retries a failed setup.
+- **Needs the feed:** if the feed can't be reached, the flow aborts with **Failed to connect to the feed**. If the feed is malformed or lists no stations, it aborts with **The URL does not point to a valid GBFS feed**.
+- **Empty selection:** it's rejected with **Select at least one station**.
+
 When options are saved:
 
-- **Added stations** immediately create their device and entities.
+- **Applying the selection:** a loaded entry reloads to apply it. If the entry isn't loaded, the selection applies the next time it loads, including Home Assistant's automatic setup retry.
+- **Retired stations:** a selected station that the feed no longer publishes isn't offered or preselected, so saving drops it from the selection and its device becomes removable.
+- **Added stations** create their device and entities when the entry reloads or next loads, as described above.
 - **Removed stations** stop updating and are marked unavailable. Their entity IDs and historical statistics are preserved in case you re-add them later.
 - **Permanently deleting removed devices:** Open the unselected station's device page, open the three-dots menu, and select **Delete**. (Active stations cannot be deleted while selected; they would be recreated on reload).
 
@@ -87,4 +96,4 @@ To track stations across different cities or networks, add the GBFS integration 
 
 ## Updating station metadata
 
-Station names, coordinates, and optional feature detection (such as e-bike counts) are loaded when the integration entry starts. If the operator renames or relocates stations, or starts publishing new fields, reload the entry: open the three-dots menu on the integration card and select **Reload**.
+New and renamed stations show up in **Configure** without a reload. Station names and coordinates on entities and devices, and optional feature detection (such as e-bike counts), are loaded when the integration entry starts. If the operator renames or relocates stations, or starts publishing new fields, reload the entry: open the three-dots menu on the integration card and select **Reload**.
