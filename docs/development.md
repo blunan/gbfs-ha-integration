@@ -35,7 +35,7 @@ docker run --rm -v "$PWD:/src:ro" -w /work mcr.microsoft.com/devcontainers/pytho
 
 ### Local toolchain
 
-Without Docker, set up a local virtual environment with Python 3.14:
+Without Docker, set up a local virtual environment with Python 3.14. You need pip 26.1 or later, which a new virtual environment on Python 3.14.10 or later includes. `scripts/setup` stops with an error on older pip and installs only releases at least 14 days old.
 
 ```sh
 python3.14 -m venv .venv
@@ -47,7 +47,7 @@ scripts/setup
 
 | Script | Purpose |
 |---|---|
-| `scripts/setup` | Installs development and test dependencies from `requirements.txt` |
+| `scripts/setup` | Installs development and test dependencies from `requirements.txt`, only releases at least 14 days old (needs pip 26.1 or later) |
 | `scripts/develop` | Starts Home Assistant in debug mode with the local integration loaded |
 | `scripts/lint` | Formats and lints code using Ruff (`ruff check . --fix && ruff format .`) |
 | `scripts/test` | Runs the test suite via pytest, passing through any arguments (e.g., `scripts/test -k ttl`) |
@@ -184,7 +184,7 @@ GitHub Actions runs these workflows:
 
 | Workflow | Trigger | Description |
 |---|---|---|
-| **Test** (`test.yml`) | Pull requests, pushes to `main`, manual runs | Runs Ruff linter, formatting checks, and full pytest suite on Python 3.14. |
+| **Test** (`test.yml`) | Pull requests, pushes to `main`, manual runs | Runs Ruff linter, formatting checks, and full pytest suite on Python 3.14. Installs only releases at least 14 days old. |
 | **Validate** (`validate.yml`) | Pull requests, pushes to `main`, daily schedule, manual runs | Runs Home Assistant `hassfest` validation and HACS repository checks. |
 | **Docs** (`docs.yml`) | Pull requests, pushes to `main` that change the docs site, manual runs | Runs `mkdocs build --strict`. Runs on `main` also deploy the site to GitHub Pages. |
 | **Release** (`release.yml`) | Pushes to `main` | Runs release-please, which keeps the release pull request up to date and, once it's merged, tags the version and publishes the GitHub release. |
@@ -201,6 +201,7 @@ GitHub Actions runs these workflows:
     - Bump `target-version` in `pyproject.toml`.
     - Change the image in the lock command in `docs/requirements.in` to the new version, then re-lock `docs/requirements.txt` with it; see [Updating documentation dependencies](#updating-documentation-dependencies).
     - Update the Python version on this page and in `AGENTS.md`.
+    - Raise `homeassistant` in `hacs.json` and the minimum Home Assistant version the docs state to the first Home Assistant release that requires the new Python. The docs state it in the badge and install heading of `README.md`, `docs/index.md` and `docs/installation.md`.
 - All dependency pull requests require manual review and passing CI before merging.
 - Updates are titled `chore(deps):` and release nothing: the integration has no runtime dependencies, so they only change development tooling.
 

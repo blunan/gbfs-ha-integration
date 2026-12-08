@@ -1,4 +1,5 @@
 {
   "name": "GBFS",
+  "homeassistant": "2026.3.0",
   "render_readme": true
 }

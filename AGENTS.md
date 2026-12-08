@@ -67,7 +67,7 @@ docker run --rm -v "$PWD:/src:ro" -w /work mcr.microsoft.com/devcontainers/pytho
 
 ### Local toolchain
 
-Python 3.14:
+Python 3.14 and pip 26.1 or later, which a new virtual environment on Python 3.14.10 or later includes (`scripts/setup` exits with an error on older pip and installs only releases at least 14 days old):
 
 ```sh
 python3.14 -m venv .venv
@@ -199,7 +199,7 @@ For new numeric measurements, choose Home Assistant device class, unit, and `sta
 
 - Keep runtime dependencies minimal and justified; prefer Home Assistant-provided facilities.
 - Dependency updates are managed by Renovate. Review compatibility and CI results rather than accepting automated updates blindly.
-- Renovate caps Python (`allowedVersions` in `renovate.json`) at the version Home Assistant requires; the whole project, docs build included, uses that one version. A Home Assistant update that fails to install because its `requires-python` rose is the signal to raise the cap; then move the dev container, both workflows, Ruff `target-version`, the docs lock (change the image in `docs/requirements.in`'s lock command, then re-lock `docs/requirements.txt` with it) and the Python mentions in this file and `docs/development.md` together.
+- Renovate caps Python (`allowedVersions` in `renovate.json`) at the version Home Assistant requires; the whole project, docs build included, uses that one version. A Home Assistant update that fails to install because its `requires-python` rose is the signal to raise the cap; then move the dev container, both workflows, Ruff `target-version`, the docs lock (change the image in `docs/requirements.in`'s lock command, then re-lock `docs/requirements.txt` with it) and the Python mentions in this file and `docs/development.md` together. Also raise `homeassistant` in `hacs.json` and the minimum Home Assistant version the docs state (the badge and install heading in `README.md`, `docs/index.md`, `docs/installation.md`) to the first Home Assistant release that requires the new Python.
 - GitHub Actions validates tests/style, Home Assistant/HACS metadata, documentation, and releases.
 - Releases are automated by release-please, which keeps the version in `custom_components/gbfs/manifest.json`; see [Versions and releases](#versions-and-releases).
 
