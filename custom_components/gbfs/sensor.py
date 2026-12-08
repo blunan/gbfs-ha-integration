@@ -142,8 +142,7 @@ class GbfsSensor(GbfsEntity, SensorEntity):
         """Return latitude and longitude coordinates for map display."""
         if not self.entity_description.has_location:
             return None
-        info = self.coordinator.station_info.get(self._station_id, {})
-        lat, lon = info.get("lat"), info.get("lon")
-        if lat is None or lon is None:
+        if (location := self.coordinator.station_location(self._station_id)) is None:
             return None
+        lat, lon = location
         return {ATTR_LATITUDE: lat, ATTR_LONGITUDE: lon}

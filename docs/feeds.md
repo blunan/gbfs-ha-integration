@@ -33,8 +33,14 @@ The integration normalizes differences between GBFS versions automatically witho
 
 ## Language handling { #languages }
 
-- **GBFS 1.x / 2.x:** The integration selects the feed set matching Home Assistant's configured language (primary subtag match, e.g., `es` matches `es-MX`). If no match is found, the first listed language set is used.
-- **GBFS 3.0:** Localized strings are resolved against Home Assistant's language, falling back to the default translation.
+Home Assistant's language is matched in this order:
+
+1. Exact match, case-insensitive (e.g., `pt-BR` picks `pt-BR` over `pt-PT`, and `zh-Hans` picks `zh-Hans` over `zh-Hant`).
+2. Primary subtag match (e.g., `es` matches `es-MX`).
+3. The first listed language.
+
+- **GBFS 1.x / 2.x:** Applies to the feed sets.
+- **GBFS 3.0:** Applies to localized strings.
 
 This determines the station names and entry title displayed in Home Assistant.
 
@@ -50,13 +56,15 @@ The integration reads only the fields required for station monitoring:
 | `station_status.json` | `ttl`, `station_id`, `num_bikes_available`, `num_vehicles_available`, `num_bikes_disabled`, `num_vehicles_disabled`, `num_docks_available`, `num_docks_disabled`, `num_ebikes_available`, `vehicle_types_available`, `is_renting`, `is_returning`, `last_reported` | Live station metrics and availability |
 | `vehicle_types.json` | `vehicle_type_id`, `form_factor`, `propulsion_type` | Identifies which vehicle types represent electric bicycles |
 
+Where GBFS has two names for one count, the integration reads the first, and an invalid value there falls back to a valid value in the second: `num_bikes_available` or `num_vehicles_available`, and `num_bikes_disabled` or `num_vehicles_disabled`. A value published in an invalid form counts as not reported; see [entity states](entities.md#entity-state-behavior).
+
 Unused feeds (such as `free_bike_status.json`, `geofencing_zones.json`, and `system_pricing_plans.json`) are ignored to minimize bandwidth.
 
 ## E-bike detection logic { #e-bikes }
 
 The **E-bikes available** entity is generated when the feed provides e-bike metrics using either:
 
-1. **Direct counts:** The station record contains `num_ebikes_available` (standard in systems operated by Lyft/Motivate, such as Citi Bike and Divvy).
+1. **Direct counts:** The station record contains a valid `num_ebikes_available` (standard in systems operated by Lyft/Motivate, such as Citi Bike and Divvy). A valid direct count wins; if it's invalid, the count from `vehicle_types_available` applies.
 2. **Vehicle type breakdown (GBFS 2.1+):** The station record includes `vehicle_types_available`, and `vehicle_types.json` defines types where:
     - `form_factor` is `bicycle` or `cargo_bicycle`
     - `propulsion_type` is `electric_assist` or `electric`
@@ -71,6 +79,6 @@ Counts for non-bicycle vehicles (scooters, mopeds, cars) are excluded. If a feed
 
 ## Server polling and traffic
 
-- **Routine updates:** Fetches `station_status.json` at most once every 60 seconds, or at the feed's reported `ttl` if longer.
+- **Routine updates:** Fetches `station_status.json` at most once every 60 seconds, or at the feed's reported `ttl` if longer, up to 15 minutes.
 - **Startup:** Fetches `gbfs.json`, `station_information.json`, and optionally `system_information.json` and `vehicle_types.json`.
 - A single request updates all stations tracked from that feed.
