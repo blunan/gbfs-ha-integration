@@ -180,7 +180,7 @@ The lock is resolved on the Python version that `.github/workflows/docs.yml` ins
 
 ## CI workflows
 
-GitHub Actions runs automated checks on every pull request and push to `main`:
+GitHub Actions runs these workflows:
 
 | Workflow | Trigger | Description |
 |---|---|---|
