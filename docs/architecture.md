@@ -41,11 +41,11 @@ Entry Startup (Boot, Reload, or Options Change)
   3. Platform Setup:
      - Instantiate entities for selected stations matching available feed fields
 
-Periodic Polling (Every 60s or feed TTL)
+Periodic Polling (Every 60s, or feed TTL up to 15 min)
   1. GbfsCoordinator._async_update_data():
      - Fetch station_status.json
      - Parse records into typed StationStatus dataclasses
-     - Dynamically adjust update interval if feed TTL exceeds 60 seconds
+     - Dynamically adjust update interval if feed TTL exceeds 60 seconds (capped at 900)
   2. Entities update state
 ```
 
@@ -54,7 +54,7 @@ Periodic Polling (Every 60s or feed TTL)
 `resolve_feeds(discovery, language)` processes `gbfs.json` into a `{feed_name: url}` dictionary:
 
 - **GBFS 3.0:** Reads `data.feeds` directly.
-- **GBFS 1.x & 2.x:** Iterates `data.<lang>.feeds` dictionaries, matching Home Assistant's primary language subtag (e.g., `es` matches `es-MX`). Falls back to the first listed language if none match.
+- **GBFS 1.x & 2.x:** Iterates `data.<lang>.feeds` dictionaries, matching Home Assistant's language: the exact tag (case-insensitive), then the primary subtag (e.g., `es` matches `es-MX`), then the first listed language.
 - Validates that required endpoints (`station_information` and `station_status`) are present, raising `InvalidFeed` if either is missing.
 
 ## Network requests
@@ -82,7 +82,8 @@ The integration normalizes variations across GBFS specifications into a consiste
 
 - Evaluates renamed fields (`num_bikes_available` vs. 3.0 `num_vehicles_available`).
 - Converts `0`/`1` and boolean values into native Python booleans.
-- Resolves e-bikes from `num_ebikes_available` first; if absent, aggregates counts from `vehicle_types_available` matching identified e-bike types.
+- Treats an invalid value (a count that isn't a whole number from 0 to 2^53, non-boolean flag, out-of-range or non-RFC 3339 timestamp) as not reported instead of failing the poll. For renamed count fields, an invalid first name falls back to a valid second.
+- Resolves e-bikes from a valid `num_ebikes_available` first; if absent or invalid, aggregates counts from `vehicle_types_available` matching identified e-bike types.
 
 ## DataUpdateCoordinator implementation
 
@@ -90,7 +91,7 @@ The integration normalizes variations across GBFS specifications into a consiste
 
 - **Single Polling Request:** One HTTP GET retrieves status for all stations in the system, eliminating per-station overhead.
 - **Station Metadata Caching:** Station names, coordinates, and e-bike definitions are loaded during `_async_setup` and cached for the duration of the entry.
-- **Dynamic Polling Interval:** Defaults to 60 seconds. If `station_status.json` includes a valid integer `ttl` greater than 60 seconds, the coordinator dynamically extends its interval to match.
+- **Dynamic Polling Interval:** Defaults to 60 seconds. If `station_status.json` includes a valid `ttl` (a whole number, read like a count) greater than 60 seconds, the coordinator extends its interval to match, capped at 900 seconds (15 minutes). A `ttl` below 60 still gives 60; a `ttl` that isn't a valid count is ignored.
 - **Diagnostics Snapshot:** Retains raw unparsed status records and tracks all observed field names in `published_fields`.
 
 ## Entity design

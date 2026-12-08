@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.gbfs.const import CONF_STATIONS, CONF_URL, DOMAIN
@@ -95,6 +96,103 @@ async def test_bikes_sensor_exposes_location(
     # Only one entity per station carries coordinates (one marker per station)
     docks = hass.states.get("sensor.station_alpha_docks_available")
     assert "latitude" not in docks.attributes
+
+
+MISSING = object()
+
+
+@pytest.mark.parametrize(
+    ("lat", "lon"),
+    [
+        (91, 0),
+        (-90.5, 0),
+        (0, 181),
+        (0, -180.5),
+        (True, 0),
+        (0, True),
+        ("19.4", "-99.1"),
+        (19.4, "-99.1"),
+        (None, 0),
+        ([], {}),
+        (MISSING, 0),
+        (0, MISSING),
+    ],
+)
+async def test_invalid_location_omitted(
+    hass: HomeAssistant, aioclient_mock, config_entry, lat, lon
+) -> None:
+    """Coordinates that aren't numbers within range give no location attributes."""
+    info = load_json_fixture("station_information.json")
+    station = info["data"]["stations"][0]
+    for key, value in (("lat", lat), ("lon", lon)):
+        if value is MISSING:
+            del station[key]
+        else:
+            station[key] = value
+    mock_v2_feeds(aioclient_mock, overrides={"station_information": info})
+
+    await _setup(hass, config_entry)
+
+    bikes = hass.states.get("sensor.station_alpha_bikes_available")
+    assert bikes.state == "9"
+    assert "latitude" not in bikes.attributes
+    assert "longitude" not in bikes.attributes
+    # The next station is unaffected
+    assert (
+        hass.states.get("sensor.station_beta_bikes_available").attributes["latitude"]
+        == 19.42
+    )
+
+
+@pytest.mark.parametrize(
+    ("lat", "lon"),
+    [
+        (float("nan"), 0),
+        (0, float("nan")),
+        (float("inf"), 0),
+        (0, float("-inf")),
+        (1e400, 0),
+        # Too large for a float: the range check must not overflow
+        (10**400, 0),
+        (0, -(10**400)),
+    ],
+)
+async def test_non_finite_location_rejected(
+    hass: HomeAssistant, mock_feeds, config_entry, lat, lon
+) -> None:
+    """NaN, infinity and huge integers give no location.
+
+    Set on the coordinator: Home Assistant's mocked HTTP client can't serve
+    these values as JSON, though a real feed can.
+    """
+    await _setup(hass, config_entry)
+    coordinator = config_entry.runtime_data
+    coordinator.station_info["1"].update(lat=lat, lon=lon)
+
+    assert coordinator.station_location("1") is None
+    coordinator.async_update_listeners()
+    bikes = hass.states.get("sensor.station_alpha_bikes_available")
+    assert "latitude" not in bikes.attributes
+
+
+@pytest.mark.parametrize(
+    ("lat", "lon"), [(90, -180), (-90, 180), (0, 0), (19.5, -99.25)]
+)
+async def test_boundary_location_kept(
+    hass: HomeAssistant, aioclient_mock, config_entry, lat, lon
+) -> None:
+    """Valid coordinates, including the limits and integers, are exposed."""
+    info = load_json_fixture("station_information.json")
+    info["data"]["stations"][0].update(lat=lat, lon=lon)
+    mock_v2_feeds(aioclient_mock, overrides={"station_information": info})
+
+    await _setup(hass, config_entry)
+
+    bikes = hass.states.get("sensor.station_alpha_bikes_available")
+    assert bikes.attributes["latitude"] == lat
+    assert bikes.attributes["longitude"] == lon
+    assert config_entry.runtime_data.station_location("1") == (lat, lon)
+    assert config_entry.runtime_data.station_location("unknown") is None
 
 
 async def test_ebikes_sensor_created_when_feed_publishes_it(

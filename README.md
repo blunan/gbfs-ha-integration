@@ -19,7 +19,7 @@ Custom integration that monitors stations from **any** bike-share system publish
 - 🔀 **Every GBFS version** — 1.x, 2.x, and 3.0 feeds provide identical sensors, with translated station names when published.
 - 🚲 **One device per station** — sensors for available bikes, e-bikes, docks, occupancy %, out-of-service bikes/docks, and last report time, plus renting/returning binary sensors.
 - 🧠 **Feed-aware entities** — optional sensors (e-bikes, disabled bikes/docks) are created only when the feed publishes those fields. E-bikes are counted directly or by vehicle type.
-- 📡 **Efficient polling** — a single request to `station_status.json` every 60 s (or the feed's `ttl`, if longer) updates all your stations.
+- 📡 **Efficient polling** — a single request to `station_status.json` every 60 s (or the feed's `ttl`, if longer, up to 15 minutes) updates all your stations.
 - 📈 **Long-term statistics ready** — numeric sensors use `state_class: measurement`, supporting Home Assistant statistics and InfluxDB/Grafana export.
 - 🗺️ **Map friendly** — the bikes sensor includes station coordinates for native Map card markers.
 - 🔁 **Options flow** — add or remove stations at any time without reinstalling.

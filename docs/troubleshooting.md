@@ -56,7 +56,7 @@ If the initial connection to `gbfs.json` or `station_information.json` fails dur
 
 ## All entities are unavailable
 
-Occurs when recent polling requests fail (server outage, network interruption, or HTTP errors):
+Occurs when recent polling requests fail (server outage, network interruption, HTTP errors, invalid JSON, or a wrong feed structure). An invalid value inside a station record doesn't cause this; it only makes that sensor `unknown`:
 
 - The integration continues polling at the normal interval and restores entities automatically once the feed responds.
 - Check debug logs for `Error fetching gbfs data`. When connection recovers, the log records `Fetching gbfs data recovered`.
@@ -72,13 +72,14 @@ The operator omitted this station from `station_status.json`, typically due to m
 
 - **Occupancy:** Displays `unknown` when a station reports zero total capacity (0 available bikes and 0 docks, such as closed stations), or when the feed does not report dock counts.
 - **Docks available:** Displays `unknown` if the operator does not report dock capacity (e.g., valet stations or virtual docks).
-- **Last reported:** Displays `unknown` if a GBFS 3.0 timestamp lacks a required timezone offset.
+- **Last reported:** Displays `unknown` if a GBFS 3.0 timestamp lacks a required timezone offset, or if a timestamp is out of range (such as a millisecond epoch).
+- **Invalid values:** A count that isn't a non-negative whole number, a renting or returning flag that isn't a boolean or `0`/`1`, or an invalid timestamp is treated as not reported, so that sensor shows `unknown`. The other sensors and stations keep updating.
 
 ## Sensor is missing
 
-- **E-bikes available:** Only created if the feed reports `num_ebikes_available` or defines e-bike types in `vehicle_types.json`.
-- **Disabled counts:** `bikes_disabled` and `docks_disabled` are created only if the operator publishes those fields.
-- **E-bikes after a failed fetch:** `vehicle_types.json` is fetched once when the entry loads. If that fetch fails, the log shows the warning `Not counting e-bikes by vehicle type: <error>` and feeds that report e-bikes only through vehicle types get no **E-bikes available** sensor. Reload the entry after the feed recovers.
+- **E-bikes available:** Only created if the feed reports a valid `num_ebikes_available` or defines e-bike types in `vehicle_types.json`.
+- **Disabled counts:** `bikes_disabled` and `docks_disabled` are created only if at least one station reports a valid value; a field published only in an invalid form counts as not published.
+- **E-bikes after a failed fetch:** `vehicle_types.json` is fetched once when the entry loads. If that fetch fails, the log shows the warning `Not counting e-bikes by vehicle type: <error>` and feeds that report e-bikes only through vehicle types get no **E-bikes available** sensor. Reload the entry after the feed recovers. Malformed entries inside `vehicle_types.json` are skipped and don't make setup retry.
 - **Operator updates:** If an operator recently added new fields, reload the integration to discover them: open the three-dots menu on the integration card and select **Reload**.
 
 ## Stations missing from selection or renamed
@@ -87,11 +88,11 @@ The operator omitted this station from `station_status.json`, typically due to m
 
 ## Station missing on map card
 
-Ensure you added the station's **Bikes available** (`_bikes_available`) entity to the map card. Coordinates are attached exclusively to this sensor so each station produces a single marker.
+Ensure you added the station's **Bikes available** (`_bikes_available`) entity to the map card. Coordinates are attached exclusively to this sensor so each station produces a single marker. A station has no map position if its `lat` and `lon` aren't numbers within -90..90 and -180..180.
 
 ## Stale or delayed values
 
-Station sensor values reflect data published by the operator. If the **Last reported** timestamp is old, the operator backend is not updating. The integration checks for updates every 60 seconds (or the feed's TTL).
+Station sensor values reflect data published by the operator. If the **Last reported** timestamp is old, the operator backend is not updating. The integration checks for updates every 60 seconds (or the feed's TTL, if longer, up to 15 minutes).
 
 ## Removed station device still visible
 

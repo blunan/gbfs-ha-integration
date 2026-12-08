@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 import logging
 from typing import Any
 
@@ -23,6 +23,7 @@ from .const import (
     FEED_STATION_INFORMATION,
     FEED_STATION_STATUS,
     FEED_VEHICLE_TYPES,
+    MAX_SCAN_INTERVAL,
     CannotConnect,
     GbfsError,
     InvalidFeed,
@@ -35,6 +36,9 @@ REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
 # Vehicle types (GBFS 2.1+) categorized as e-bikes
 EBIKE_FORM_FACTORS = frozenset({"bicycle", "cargo_bicycle"})
 EBIKE_PROPULSION_TYPES = frozenset({"electric_assist", "electric"})
+
+# The largest integer a float holds exactly, so sums of counts stay finite
+MAX_COUNT = 2**53
 
 type GbfsConfigEntry = ConfigEntry[GbfsCoordinator]
 
@@ -83,14 +87,24 @@ async def async_fetch_stations(
 
 
 def _pick_language[T](items: Iterable[tuple[Any, T]], language: str | None) -> T | None:
-    """Select the item matching the requested language subtag, or the first item."""
+    """Select the item for the requested language, or the first item.
+
+    Prefers the exact tag (case-insensitive), then the primary subtag, so `pt-BR`
+    picks `pt-BR` over an earlier `pt-PT`. Items whose tag isn't a string never
+    match.
+    """
     items = list(items)
     if not items:
         return None
     if language:
-        wanted = language.split("-")[0].lower()
-        for lang, item in items:
-            if isinstance(lang, str) and lang.split("-")[0].lower() == wanted:
+        wanted = language.lower()
+        tagged = [(lang.lower(), item) for lang, item in items if isinstance(lang, str)]
+        for lang, item in tagged:
+            if lang == wanted:
+                return item
+        primary = wanted.split("-")[0]
+        for lang, item in tagged:
+            if lang.split("-")[0] == primary:
                 return item
     return items[0][1]
 
@@ -149,53 +163,117 @@ def localized_text(value: Any, language: str | None) -> str | None:
 
 
 def parse_timestamp(value: Any) -> datetime | None:
-    """Parse POSIX epoch seconds or RFC 3339 datetime text."""
+    """Parse POSIX epoch seconds or an RFC 3339 string into an aware UTC datetime.
+
+    Accepts a finite number (not a bool) within the datetime range, so a
+    millisecond epoch is rejected rather than misread, and a string with an
+    explicit offset. Anything else, including an impossible date, gives None.
+    """
+    if isinstance(value, bool):
+        return None
     if isinstance(value, (int, float)):
-        return dt_util.utc_from_timestamp(value)
-    if isinstance(value, str) and (parsed := dt_util.parse_datetime(value)):
-        # Require timezone offset to prevent ambiguous local timestamps
-        return parsed if parsed.tzinfo else None
+        try:
+            return dt_util.utc_from_timestamp(value)
+        except ValueError, OverflowError, OSError:
+            return None
+    if isinstance(value, str):
+        try:
+            parsed = dt_util.parse_datetime(value)
+            # Require timezone offset to prevent ambiguous local timestamps
+            return parsed.astimezone(UTC) if parsed and parsed.tzinfo else None
+        except ValueError, OverflowError:
+            # parse_datetime raises on impossible dates such as February 30; an
+            # offset can also push the instant outside the datetime range
+            return None
+    return None
+
+
+def _count(value: Any) -> int | None:
+    """Return value as an int if it's a whole number from 0 to 2**53, else None.
+
+    Accepts an int (not a bool) or a float with no fraction, since some feed
+    serializers write counts as `5.0`. NaN, infinity, `5.5` and values above
+    the bound give None, so a sum of counts stays within float range.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, float) and not value.is_integer():
+        return None
+    if isinstance(value, (int, float)) and 0 <= value <= MAX_COUNT:
+        return int(value)
+    return None
+
+
+def _first_count(record: dict[str, Any], *fields: str) -> int | None:
+    """Return the first valid count among the fields, skipping invalid values."""
+    return next(
+        (count for field in fields if (count := _count(record.get(field))) is not None),
+        None,
+    )
+
+
+def _as_bool(value: Any) -> bool | None:
+    """Return a bool as is and the GBFS 1.x integers 1 and 0 as True and False.
+
+    Anything else, such as the text "false" or the number 2, gives None.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    return None
+
+
+def _vehicle_type_key(value: Any) -> str | None:
+    """Return a vehicle_type_id as text if it's a string or an int (not a bool)."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
     return None
 
 
 def ebike_type_ids(vehicle_types: dict[str, Any]) -> set[str]:
-    """Extract vehicle type IDs representing electric bicycles."""
+    """Extract vehicle type IDs representing electric bicycles.
+
+    Skips entries whose ID isn't a string or an int, or whose form_factor or
+    propulsion_type isn't a string.
+    """
     data = vehicle_types.get("data")
     types = data.get("vehicle_types") if isinstance(data, dict) else None
     if not isinstance(types, list):
         return set()
-    return {
-        str(vehicle_type["vehicle_type_id"])
-        for vehicle_type in types
-        if isinstance(vehicle_type, dict)
-        and "vehicle_type_id" in vehicle_type
-        and vehicle_type.get("form_factor") in EBIKE_FORM_FACTORS
-        and vehicle_type.get("propulsion_type") in EBIKE_PROPULSION_TYPES
-    }
-
-
-def _first(record: dict[str, Any], *fields: str) -> Any:
-    """Return the value of the first matching field found in the record."""
-    return next((record[field] for field in fields if field in record), None)
-
-
-def _as_bool(value: Any) -> bool | None:
-    return None if value is None else bool(value)
+    ids: set[str] = set()
+    for vehicle_type in types:
+        if not isinstance(vehicle_type, dict):
+            continue
+        type_id = _vehicle_type_key(vehicle_type.get("vehicle_type_id"))
+        form_factor = vehicle_type.get("form_factor")
+        propulsion = vehicle_type.get("propulsion_type")
+        if (
+            type_id is not None
+            and isinstance(form_factor, str)
+            and isinstance(propulsion, str)
+            and form_factor in EBIKE_FORM_FACTORS
+            and propulsion in EBIKE_PROPULSION_TYPES
+        ):
+            ids.add(type_id)
+    return ids
 
 
 def _ebikes_available(record: dict[str, Any], ebike_types: set[str]) -> int | None:
-    """Extract available e-bike count from direct field or vehicle type breakdown."""
-    if "num_ebikes_available" in record:
-        return record["num_ebikes_available"]
+    """Extract available e-bikes from a valid direct count or the type breakdown."""
+    if (direct := _count(record.get("num_ebikes_available"))) is not None:
+        return direct
     counts = record.get("vehicle_types_available")
     if not ebike_types or not isinstance(counts, list):
         return None
     return sum(
-        item["count"]
+        count
         for item in counts
         if isinstance(item, dict)
-        and str(item.get("vehicle_type_id")) in ebike_types
-        and isinstance(item.get("count"), int)
+        and _vehicle_type_key(item.get("vehicle_type_id")) in ebike_types
+        and (count := _count(item.get("count"))) is not None
     )
 
 
@@ -216,15 +294,15 @@ class StationStatus:
     def from_feed(cls, record: dict[str, Any], ebike_types: set[str]) -> StationStatus:
         """Parse a raw station_status.json record into StationStatus."""
         return cls(
-            bikes_available=_first(
+            bikes_available=_first_count(
                 record, "num_bikes_available", "num_vehicles_available"
             ),
             ebikes_available=_ebikes_available(record, ebike_types),
-            bikes_disabled=_first(
+            bikes_disabled=_first_count(
                 record, "num_bikes_disabled", "num_vehicles_disabled"
             ),
-            docks_available=record.get("num_docks_available"),
-            docks_disabled=record.get("num_docks_disabled"),
+            docks_available=_count(record.get("num_docks_available")),
+            docks_disabled=_count(record.get("num_docks_disabled")),
             is_renting=_as_bool(record.get("is_renting")),
             is_returning=_as_bool(record.get("is_returning")),
             last_reported=parse_timestamp(record.get("last_reported")),
@@ -256,6 +334,23 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
         """Return station name in Home Assistant's language if available."""
         info = self.station_info.get(station_id, {})
         return localized_text(info.get("name"), self.hass.config.language)
+
+    def station_location(self, station_id: str) -> tuple[float, float] | None:
+        """Return (lat, lon) if both are real numbers within range, else None.
+
+        The range comparison also rejects NaN and infinity. Bools and strings
+        are not coordinates.
+        """
+        info = self.station_info.get(station_id, {})
+        lat, lon = info.get("lat"), info.get("lon")
+        if any(
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            for value in (lat, lon)
+        ):
+            return None
+        if -90 <= lat <= 90 and -180 <= lon <= 180:
+            return float(lat), float(lon)
+        return None
 
     async def _async_setup(self) -> None:
         """Perform initial feed discovery and load station metadata."""
@@ -303,10 +398,11 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
             field for station in self.raw_status.values() for field in station
         }
 
-        # Respect the feed's ttl if greater than the default interval
-        ttl = status.get("ttl")
-        if isinstance(ttl, int):
-            interval = timedelta(seconds=max(DEFAULT_SCAN_INTERVAL, ttl))
+        # Respect a valid feed ttl, kept between the default and a ceiling so a
+        # bad value can't stall updates
+        if (ttl := _count(status.get("ttl"))) is not None:
+            seconds = min(MAX_SCAN_INTERVAL, max(DEFAULT_SCAN_INTERVAL, ttl))
+            interval = timedelta(seconds=seconds)
             if self.update_interval != interval:
                 _LOGGER.debug("Adjusting poll interval to %s due to feed ttl", interval)
                 self.update_interval = interval

@@ -53,11 +53,14 @@ The **Last reported** sensor displays the timestamp of the station's last commun
 
 - **Timestamp formats:** Automatically parses POSIX epoch timestamps (GBFS 1.x/2.x) and RFC 3339 datetime strings (GBFS 3.0).
 - **Timezone requirement:** GBFS 3.0 timestamps without a timezone offset are ambiguous and display as `unknown`.
+- **Invalid values:** Out-of-range values (such as a millisecond epoch) and impossible dates (such as February 30) display as `unknown`.
 - **Diagnostic category:** Categorized as a diagnostic entity, keeping auto-generated dashboards clean.
 
 ## Map location attributes { #location }
 
 The **Bikes available** sensor includes `latitude` and `longitude` attributes populated from `station_information.json`. Adding this entity to a Home Assistant Map card places a marker at the station's physical coordinates displaying its current bike count.
+
+The attributes are set only when `lat` and `lon` are numbers within -90..90 and -180..180; otherwise the station has no map position.
 
 Other station entities omit coordinates so each station generates a single marker on map cards.
 
@@ -70,13 +73,13 @@ All count sensors and the occupancy sensor use `state_class: measurement`. Home 
 | Entity State | Cause |
 |---|---|
 | **Numeric or On/Off** | Feed update succeeded and included status for the station. |
-| **Unknown** | Station is present in update, but field is omitted or cannot be computed (e.g., occupancy with 0 total capacity). |
+| **Unknown** | Station is present in update, but the field is omitted, has an invalid value, or cannot be computed (e.g., occupancy with 0 total capacity). Other sensors and stations keep updating. |
 | **Unavailable** *(single station)* | Station is omitted from the operator's latest `station_status.json` (e.g., undergoing station maintenance or temporary closure). |
-| **Unavailable** *(all stations)* | Polling request failed (network timeout, HTTP error, or malformed JSON). Entities restore automatically on the next successful update. |
+| **Unavailable** *(all stations)* | Polling request failed (network timeout, HTTP error, invalid JSON, or a wrong feed structure). An invalid value inside a station record doesn't fail the poll; it only makes that sensor `unknown`. Entities restore automatically on the next successful update. |
 
 ## Polling interval and data freshness
 
-The integration polls `station_status.json` every **60 seconds**, or at the feed's specified `ttl` (cache duration) if greater than 60 seconds. A single request updates all configured stations for that feed simultaneously.
+The integration polls `station_status.json` every **60 seconds**, or at the feed's specified `ttl` (cache duration) if longer, up to **15 minutes**. A `ttl` below 60 seconds still gives 60, and a `ttl` that isn't a non-negative whole number is ignored. A single request updates all configured stations for that feed simultaneously.
 
 ## Names and entity IDs { #names-and-entity-ids }
 
