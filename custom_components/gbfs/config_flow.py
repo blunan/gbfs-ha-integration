@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse, urlunparse
 
 import aiohttp
-import voluptuous as vol
+
+# Home Assistant 2026.3 to 2026.8 ship voluptuous; 2026.9 and later alias it to
+# probatio, and type the schema parameters with probatio. mypy reads the real
+# voluptuous package (installed through Home Assistant's dependencies), so it
+# needs the probatio import to see the same type.
+if TYPE_CHECKING:
+    import probatio as vol
+else:
+    import voluptuous as vol
 
 from homeassistant.config_entries import (
     ConfigFlow,

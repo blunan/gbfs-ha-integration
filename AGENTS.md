@@ -61,10 +61,10 @@ Lint and tests in the dev container's image:
 ```sh
 docker run --rm -v "$PWD:/src:ro" -w /work mcr.microsoft.com/devcontainers/python:3.14-trixie sh -c '
   tar -C /src --exclude=.git --exclude=.venv --exclude=.venv-docs -cf - . | tar -xf - &&
-  scripts/setup && ruff check . && ruff format --check . && scripts/test'
+  scripts/setup && ruff check . && ruff format --check . && mypy && scripts/test'
 ```
 
-`ruff check` and `ruff format --check` report what `scripts/lint` would fix; apply fixes in the dev container.
+`ruff check` and `ruff format --check` report what `scripts/lint` would fix; apply fixes in the dev container. `mypy` has no fixer: fix the types in source.
 
 ### Local toolchain
 
@@ -79,7 +79,8 @@ scripts/setup
 ## Commands and quality gates
 
 ```sh
-scripts/lint                         # Ruff lint fixes and formatting
+scripts/lint                         # Ruff lint fixes and formatting, then the mypy strict type check
+mypy                                 # Strict type check of custom_components/gbfs (CI runs it)
 scripts/test                         # Full pytest suite
 scripts/test tests/test_sensor.py    # One test module
 scripts/test -k options              # Tests matching an expression
@@ -90,7 +91,7 @@ scripts/audit-feeds --sizes          # Also fetch and parse station feeds; repor
 
 Use the helper scripts rather than inventing alternate commands. Check `scripts/*`, `requirements.txt`, and workflow files if a command changes.
 
-- Run `scripts/lint` and the narrowest relevant tests first, then `scripts/test` for meaningful changes.
+- Run `scripts/lint` (which includes `mypy`) and the narrowest relevant tests first, then `scripts/test` for meaningful changes.
 - For documentation changes, run `mkdocs build --strict` using the locked docs dependencies (see [Docs site](#docs-site)).
 - CI also runs Home Assistant `hassfest` and HACS validation. Keep metadata and platform declarations valid.
 
@@ -197,6 +198,8 @@ For new numeric measurements, choose Home Assistant device class, unit, and `sta
 - Follow Ruff configuration in `pyproject.toml`; current target is Python 3.14.
 - Enabled Ruff rule families include `B`, `E`, `F`, `I`, `SIM`, `UP`, and `W`; `E501` is ignored.
 - Use `ruff format` formatting via `scripts/lint`.
+- The code passes `mypy --strict` (`[tool.mypy]` in `pyproject.toml`). Fix types in source; don't add blanket ignores, and use a per-line `# type: ignore[code]` only with a comment saying why no real fix exists. mypy rejects an ignore without a code.
+- In `config_flow.py`, `voluptuous` is imported at runtime and `probatio` under `TYPE_CHECKING`, both as `vol`. Home Assistant 2026.9 and later alias voluptuous to probatio and type schemas with it, while mypy reads the real voluptuous package. Keep that split until the minimum Home Assistant version is 2026.9 or later.
 - Python indentation: 4 spaces. JSON, YAML, and TOML indentation: 2 spaces. Use LF line endings.
 - Prefer clear typed functions and small parsing helpers. Keep version-specific parsing centralized.
 - Follow current Home Assistant APIs and established patterns already used in this integration; avoid speculative compatibility abstractions.
@@ -206,7 +209,7 @@ For new numeric measurements, choose Home Assistant device class, unit, and `sta
 
 - Keep runtime dependencies minimal and justified; prefer Home Assistant-provided facilities.
 - Dependency updates are managed by Renovate. Review compatibility and CI results rather than accepting automated updates blindly.
-- Renovate caps Python (`allowedVersions` in `renovate.json`) at the version Home Assistant requires; the whole project, docs build included, uses that one version. A Home Assistant update that fails to install because its `requires-python` rose is the signal to raise the cap; then move the dev container, both workflows, Ruff `target-version`, the docs lock (change the image in `docs/requirements.in`'s lock command, then re-lock `docs/requirements.txt` with it) and the Python mentions in this file and `docs/development.md` together. Also raise `homeassistant` in `hacs.json` and the minimum Home Assistant version the docs state (the badge and install heading in `README.md`, `docs/index.md`, `docs/installation.md`) to the first Home Assistant release that requires the new Python.
+- Renovate caps Python (`allowedVersions` in `renovate.json`) at the version Home Assistant requires; the whole project, docs build included, uses that one version. A Home Assistant update that fails to install because its `requires-python` rose is the signal to raise the cap; then move the dev container, both workflows, Ruff `target-version`, the docs lock (change the image in `docs/requirements.in`'s lock command, then re-lock `docs/requirements.txt` with it) and the Python mentions in this file and `docs/development.md` together. Also raise `homeassistant` in `hacs.json` and the minimum Home Assistant version the docs state (the badge and install heading in `README.md`, `docs/index.md`, `docs/installation.md`) to the first Home Assistant release that requires the new Python. Once that minimum is 2026.9 or later, replace the `voluptuous`/`probatio` split in `config_flow.py` with `import probatio as vol`.
 - GitHub Actions validates tests/style, Home Assistant/HACS metadata, documentation, and releases.
 - Releases are automated by release-please, which keeps the version in `custom_components/gbfs/manifest.json`; see [Versions and releases](#versions-and-releases).
 
