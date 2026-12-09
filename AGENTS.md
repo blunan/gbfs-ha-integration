@@ -132,6 +132,7 @@ Pay particular attention to:
 
 - `GbfsCoordinator` owns system-wide station-status polling and cached station metadata.
 - Fetch `station_status.json` once per update, regardless of how many stations the user selected.
+- `coordinator.data` holds only the selected stations present in the feed; `raw_status` keeps the whole feed for diagnostics. The coordinator relies on `always_update=False`, so a poll must not put anything into `data` that changes without the selected stations changing. Apply the feed ttl inside `_async_update_data`: a poll that leaves `data` unchanged notifies no listener.
 - Preserve the default 60-second polling interval and respect a valid feed `ttl` when it is greater than the default, capped at `MAX_SCAN_INTERVAL` (300 seconds, the GBFS latency limit).
 - Keep transient network failures within Home Assistant's coordinator retry/backoff behavior.
 - Preserve diagnostics data such as raw station records and observed/published field names when changing the update pipeline.
@@ -153,7 +154,7 @@ Pay particular attention to:
 
 1. Update the normalized `StationStatus` model and `StationStatus.from_feed` parsing in `coordinator.py`.
 2. Add or update a `GbfsSensorEntityDescription` in `sensor.py`, including the correct translation key, value function, and optional/state-class metadata.
-3. Ensure optional entities are gated by actual feed capability rather than fabricated defaults.
+3. Ensure optional entities are gated by actual feed capability rather than fabricated defaults. Detect it over the whole feed with `feed_statuses()` at platform setup, never per poll: `data` holds only the selected stations.
 4. Update relevant GBFS fixtures in `tests/fixtures/` and tests in the appropriate `tests/test_*.py` module.
 5. Update `strings.json`, `translations/en.json`, and `translations/es.json` with matching keys and placeholders.
 6. Update the Entities and Supported feeds documentation.

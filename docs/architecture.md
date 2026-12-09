@@ -39,14 +39,14 @@ Entry Startup (Boot, Reload, or Options Change)
   2. GbfsCoordinator._async_update_data():
      - Fetch station_status.json (first refresh)
   3. Platform Setup:
-     - Instantiate entities for selected stations matching available feed fields
+     - Instantiate entities for selected stations matching the fields the whole feed reports
 
 Periodic Polling (Every 60s, or feed TTL up to 5 min)
   1. GbfsCoordinator._async_update_data():
      - Fetch station_status.json
-     - Parse records into typed StationStatus dataclasses
+     - Parse only the selected stations into typed StationStatus dataclasses
      - Dynamically adjust update interval if feed TTL exceeds 60 seconds (capped at 300)
-  2. Entities update state
+  2. Entities write state only if the selected stations' data changed
 ```
 
 ## Feed discovery and resolution
@@ -110,18 +110,20 @@ The integration normalizes variations across GBFS specifications into a consiste
 
 `GbfsCoordinator` coordinates polling of `station_status.json`:
 
-- **Single Polling Request:** One HTTP GET retrieves status for all stations in the system, eliminating per-station overhead.
+- **Single Polling Request:** One HTTP GET retrieves status for all stations in the system, eliminating per-station overhead. Only the selected stations are parsed into `StationStatus`.
 - **Station Metadata Caching:** Station names, coordinates, and e-bike definitions are loaded during `_async_setup` and cached for the duration of the entry.
-- **Dynamic Polling Interval:** Defaults to 60 seconds. If `station_status.json` includes a valid `ttl` (a whole number, read like a count) greater than 60 seconds, the coordinator extends its interval to match, capped at 300 seconds (5 minutes), the GBFS limit for how out-of-date station status may be. A `ttl` below 60 still gives 60; a `ttl` that isn't a valid count is ignored.
-- **Diagnostics Snapshot:** Retains raw unparsed status records and tracks all observed field names in `published_fields`.
+- **Dynamic Polling Interval:** Defaults to 60 seconds. If `station_status.json` includes a valid `ttl` (a whole number, read like a count) greater than 60 seconds, the coordinator extends its interval to match, capped at 300 seconds (5 minutes), the GBFS limit for how out-of-date station status may be. A `ttl` below 60 still gives 60; a `ttl` that isn't a valid count is ignored. The interval changes even on a poll that notifies no entity.
+- **Diagnostics Snapshot:** `raw_status` retains the raw, unparsed records of every station in the feed, and the `published_fields` property computes the observed field names from it. Diagnostics cover the whole system, not only the selected stations.
+- **Selected-Station Data:** `coordinator.data` holds only the selected stations that are present in the feed.
+- **Write Only On Change:** The coordinator uses `always_update=False`, so entities are written only when a selected station's status changes or when a poll's success flips (failure or recovery). This depends on `data` holding only the selected stations: in a large system some station changes on almost every poll, so with the whole feed in `data` every entity would be written every poll. The granularity is the whole selection: a change at one selected station writes the entities of all selected stations.
 
 ## Entity design
 
 Entities inherit from `GbfsEntity`, which extends Home Assistant's `CoordinatorEntity`:
 
 - **Device Linking:** Groups all entities for a station into a single Home Assistant device using the identifier `("gbfs", f"{entry_id}_{station_id}")`. Scoping with `entry_id` prevents ID collisions across independent bike-share operators.
-- **Availability:** An entity is `available` only when the coordinator's last update succeeded and the station is present in `coordinator.data`.
-- **Feed-Aware Instantiation:** Entity descriptions include an `optional` attribute. Optional entities (such as e-bikes or disabled equipment counts) are only instantiated if at least one station in the system reports data for that field during initial setup.
+- **Availability:** An entity is `available` only when the coordinator's last update succeeded and the station is present in `coordinator.data`. A selected station the feed omits is absent from it, so its entities are unavailable.
+- **Feed-Aware Instantiation:** Entity descriptions include an `optional` attribute. Optional entities (such as e-bikes or disabled equipment counts) are only instantiated if at least one station in the feed, selected or not, reports data for that field during initial setup. `feed_statuses()` parses every station once for this check; it's for setup only, never per poll.
 - **Map Positioning:** Only `bikes_available` sets `has_location=True`, adding `latitude` and `longitude` attributes from cached station metadata so map cards display exactly one marker per station.
 
 ## Device cleanup validation

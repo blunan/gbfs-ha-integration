@@ -477,14 +477,43 @@ def test_station_status_same_across_versions() -> None:
     assert StationStatus.from_feed(v3, set()).ebikes_available is None
 
 
+def test_station_status_parses_equal() -> None:
+    """Two parses of one record are equal, so an unchanged poll is detected."""
+    v2 = {
+        "station_id": "1",
+        "num_bikes_available": 9,
+        "num_docks_available": 30,
+        "is_renting": 1,
+        "last_reported": 1786131115,
+    }
+    v3 = {
+        "station_id": "1",
+        "num_vehicles_available": 9,
+        "vehicle_types_available": [{"vehicle_type_id": "ebike", "count": 3}],
+        "is_renting": True,
+        "last_reported": "2026-08-07T19:31:55.250Z",
+    }
+    for record, ebike_types in ((v2, set()), (v3, {"ebike"})):
+        first = StationStatus.from_feed(record, ebike_types)
+        second = StationStatus.from_feed(dict(record), ebike_types)
+        assert first is not second
+        assert first.last_reported is not second.last_reported
+        assert first == second
+    assert StationStatus.from_feed(v2, set()) != StationStatus.from_feed(
+        {**v2, "last_reported": 1786131116}, set()
+    )
+
+
 async def test_coordinator_setup(hass: HomeAssistant, mock_feeds, config_entry) -> None:
     """First refresh discovers feeds, loads names, and polls status."""
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
 
     coordinator = config_entry.runtime_data
-    assert set(coordinator.data) == {"1", "2", "3"}
+    # Only the selected stations are parsed; the raw feed keeps every station
+    assert set(coordinator.data) == {"1", "2"}
     assert coordinator.data["1"].bikes_available == 9
+    assert set(coordinator.raw_status) == {"1", "2", "3"}
     assert coordinator.raw_status["1"]["num_bikes_available"] == 9
     assert coordinator.station_name("1") == "Station Alpha"
     assert "num_ebikes_available" not in coordinator.published_fields
@@ -725,7 +754,10 @@ async def test_poll_unselected_station_millisecond_epoch(
 
     assert config_entry.state is ConfigEntryState.LOADED
     assert "Unexpected error" not in caplog.text
-    assert config_entry.runtime_data.data["3"].last_reported is None
+    coordinator = config_entry.runtime_data
+    assert "3" not in coordinator.data
+    assert coordinator.raw_status["3"]["last_reported"] == 1765000000000
+    assert coordinator.feed_statuses()["3"].last_reported is None
     for name, (entity_id, expected) in STATION_ALPHA_V2.items():
         assert hass.states.get(entity_id).state == expected, name
     for entity_id, expected in STATION_BETA_V2.items():
