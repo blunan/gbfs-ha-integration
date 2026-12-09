@@ -205,7 +205,7 @@ async def test_options_flow(hass: HomeAssistant, mock_feeds, config_entry) -> No
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert config_entry.options == {CONF_STATIONS: ["2", "3"]}
 
-    # The update listener reloads the entry
+    # Home Assistant reloads the entry as the options changed
     await hass.async_block_till_done()
     assert config_entry.state is ConfigEntryState.LOADED
     assert hass.states.get("sensor.station_gamma_bikes_available").state == "5"
@@ -339,17 +339,22 @@ async def test_options_flow_entry_not_loaded(
     assert result["step_id"] == "init"
     assert _station_labels(result) == ["Station Alpha", "Station Beta", "Station Gamma"]
     assert result["data_schema"]({}) == {CONF_STATIONS: ["1", "2"]}
+    # One fetch per flow: gbfs.json and station_information.json, nothing else
+    assert [str(call[1]) for call in aioclient_mock.mock_calls[before:]] == [
+        GBFS_URL,
+        f"{ORIGIN}{FEED_PATH}/station_information.json",
+    ]
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {CONF_STATIONS: ["3"]}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert config_entry.options == {CONF_STATIONS: ["3"]}
-    # One fetch per flow: gbfs.json and station_information.json, nothing else
-    assert [str(call[1]) for call in aioclient_mock.mock_calls[before:]] == [
-        GBFS_URL,
-        f"{ORIGIN}{FEED_PATH}/station_information.json",
-    ]
+
+    # The changed selection reloads the entry, so a retrying entry loads with it
+    await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert set(config_entry.runtime_data.data) == {"3"}
 
 
 @NOT_LOADED_STATES
@@ -474,4 +479,9 @@ async def test_options_flow_rejects_empty_selection(
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert config_entry.options == {CONF_STATIONS: ["3"]}
-    assert aioclient_mock.call_count == calls
+
+    # The saved selection reloads the entry, which fetches the feed again
+    await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert set(config_entry.runtime_data.data) == {"3"}
+    assert aioclient_mock.call_count > calls

@@ -580,6 +580,21 @@ class StationStatus:
         )
 
 
+def _update_failed(err: Exception, key: str | None = None) -> UpdateFailed:
+    """Build the translated UpdateFailed for a feed error.
+
+    The key defaults to the one of err's GbfsError type. The `error` placeholder
+    holds err's message, which names the feed by its sanitized URL.
+    """
+    if key is None:
+        key = "cannot_connect" if isinstance(err, CannotConnect) else "invalid_feed"
+    return UpdateFailed(
+        translation_domain=DOMAIN,
+        translation_key=key,
+        translation_placeholders={"error": str(err)},
+    )
+
+
 class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
     """Coordinator that polls station_status.json once per system.
 
@@ -653,7 +668,7 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
                 self._session, self._url, self.hass.config.language
             )
         except GbfsError as err:
-            raise UpdateFailed(str(err)) from err
+            raise _update_failed(err) from err
         self.station_info = {
             str(station["station_id"]): station for station in stations
         }
@@ -679,9 +694,9 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
             if not isinstance(stations, list):
                 raise TypeError("'stations' is not a list")
         except GbfsError as err:
-            raise UpdateFailed(str(err)) from err
+            raise _update_failed(err) from err
         except (KeyError, TypeError) as err:
-            raise UpdateFailed(f"Malformed station_status.json: {err}") from err
+            raise _update_failed(err, "malformed_status") from err
 
         self.raw_status = {
             str(station["station_id"]): station

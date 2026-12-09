@@ -86,7 +86,7 @@ You can modify your tracked stations at any time without reinstalling:
 
 When options are saved:
 
-- **Applying the selection:** a loaded entry reloads to apply it. If the entry isn't loaded, the selection applies the next time it loads, including Home Assistant's automatic setup retry.
+- **Applying the selection:** saving a changed selection reloads the entry. Saving the same stations doesn't, and neither does renaming the entry. The same stations in a different order count as a change. If the entry isn't loaded or is retrying setup, saving a changed selection loads it right away, so a fixed selection takes effect at once.
 - **Retired stations:** a selected station that the feed no longer publishes isn't offered or preselected, so saving drops it from the selection and its device becomes removable.
 - **Added stations** create their device and entities when the entry reloads or next loads, as described above.
 - **Removed stations** stop updating and are marked unavailable. Their entity IDs and historical statistics are preserved in case you re-add them later.

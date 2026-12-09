@@ -20,12 +20,15 @@ from homeassistant.const import (
     EntityCategory,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
 from .const import CONF_STATIONS
 from .coordinator import GbfsConfigEntry, StationStatus
 from .entity import GbfsEntity
+
+# The coordinator fetches for every entity, so entities do no I/O of their own
+PARALLEL_UPDATES = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -86,6 +89,7 @@ SENSORS: tuple[GbfsSensorEntityDescription, ...] = (
         key="occupancy",
         translation_key="occupancy",
         native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=_occupancy,
     ),
@@ -109,7 +113,7 @@ def _reported(
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: GbfsConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up GBFS sensors for the selected stations."""
     coordinator = entry.runtime_data

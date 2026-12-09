@@ -10,6 +10,7 @@ from custom_components.gbfs.const import CONF_STATIONS, DOMAIN
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 
@@ -157,7 +158,11 @@ async def test_remove_device(
     assert device_registry.async_get(device.id) is not None
 
     # Once unselected, its entities become unavailable...
-    hass.config_entries.async_update_entry(config_entry, options={CONF_STATIONS: ["2"]})
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_STATIONS: ["2"]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     entity_id = "sensor.station_alpha_bikes_available"
     assert hass.states.get(entity_id).state == "unavailable"
@@ -172,3 +177,75 @@ async def test_remove_device(
 
     # Station 2 remains selected and active
     assert hass.states.get("sensor.station_beta_bikes_available").state == "0"
+
+
+async def test_no_update_listener(
+    hass: HomeAssistant, mock_feeds, config_entry
+) -> None:
+    """The options flow reloads the entry, so a listener would raise ValueError."""
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.update_listeners == []
+
+
+async def test_rename_does_not_reload(
+    hass: HomeAssistant, aioclient_mock, mock_feeds, config_entry
+) -> None:
+    """Changing the entry's title leaves it loaded as it was."""
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = config_entry.runtime_data
+    requests = aioclient_mock.call_count
+
+    hass.config_entries.async_update_entry(config_entry, title="Renamed")
+    await hass.async_block_till_done()
+
+    assert config_entry.title == "Renamed"
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert config_entry.runtime_data is coordinator
+    assert aioclient_mock.call_count == requests
+
+
+async def test_changed_stations_reload(
+    hass: HomeAssistant, mock_feeds, config_entry
+) -> None:
+    """Saving other stations in the options flow reloads the entry with them."""
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = config_entry.runtime_data
+    assert hass.states.get("sensor.station_gamma_bikes_available") is None
+
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_STATIONS: ["2", "3"]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert config_entry.runtime_data is not coordinator
+    assert hass.states.get("sensor.station_gamma_bikes_available").state == "5"
+    assert hass.states.get("binary_sensor.station_gamma_renting") is not None
+
+
+async def test_same_stations_do_not_reload(
+    hass: HomeAssistant, aioclient_mock, mock_feeds, config_entry
+) -> None:
+    """Saving the stations already selected leaves the entry loaded as it was."""
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = config_entry.runtime_data
+
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    requests = aioclient_mock.call_count
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_STATIONS: ["1", "2"]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    assert config_entry.options == {CONF_STATIONS: ["1", "2"]}
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert config_entry.runtime_data is coordinator
+    assert aioclient_mock.call_count == requests

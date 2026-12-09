@@ -79,5 +79,16 @@
         "name": "Returning"
       }
     }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Failed to connect to the feed: {error}"
+    },
+    "invalid_feed": {
+      "message": "The feed is not valid GBFS: {error}"
+    },
+    "malformed_status": {
+      "message": "Malformed station_status.json: {error}"
+    }
   }
 }
