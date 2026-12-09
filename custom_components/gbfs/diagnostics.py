@@ -6,7 +6,8 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from .coordinator import GbfsConfigEntry
+from .const import CONF_URL
+from .coordinator import GbfsConfigEntry, sanitize_url
 
 
 async def async_get_config_entry_diagnostics(
@@ -16,7 +17,8 @@ async def async_get_config_entry_diagnostics(
     coordinator = entry.runtime_data
     return {
         "entry": {
-            "data": dict(entry.data),
+            # The URL can hold credentials, which a shared report must not carry
+            "data": {**entry.data, CONF_URL: sanitize_url(entry.data[CONF_URL])},
             "options": dict(entry.options),
         },
         "update_interval_seconds": (

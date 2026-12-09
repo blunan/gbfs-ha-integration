@@ -27,6 +27,8 @@ from homeassistant.core import HomeAssistant
 from .conftest import (
     FEED_BASE_V3,
     FEEDS_V2,
+    GBFS_URL,
+    GBFS_URL_V3,
     FeedError,
     FeedText,
     load_json_fixture,
@@ -44,20 +46,20 @@ def test_resolve_feeds_by_language() -> None:
     """GBFS 1.x/2.x: selects the requested language block."""
     discovery = load_json_fixture("gbfs.json")
 
-    feeds = resolve_feeds(discovery, "es")
+    feeds = resolve_feeds(discovery, "es", GBFS_URL)
     assert feeds["station_status"].startswith("https://gbfs.example.com/gbfs/es/")
 
-    feeds = resolve_feeds(discovery, "en-US")
+    feeds = resolve_feeds(discovery, "en-US", GBFS_URL)
     assert feeds["station_status"].startswith("https://gbfs.example.com/gbfs/en/")
 
     # Language not published: falls back to first available
-    feeds = resolve_feeds(discovery, "fr")
+    feeds = resolve_feeds(discovery, "fr", GBFS_URL)
     assert "station_status" in feeds
 
 
 def test_resolve_feeds_v3() -> None:
     """GBFS 3.0: flat data.feeds, no languages."""
-    feeds = resolve_feeds(load_json_fixture("gbfs_v3.json"), "es")
+    feeds = resolve_feeds(load_json_fixture("gbfs_v3.json"), "es", GBFS_URL_V3)
     assert feeds["station_status"] == f"{FEED_BASE_V3}/station_status.json"
     assert feeds["vehicle_types"] == f"{FEED_BASE_V3}/vehicle_types.json"
 
@@ -68,7 +70,10 @@ def _discovery(*languages: str) -> dict[str, Any]:
         "data": {
             lang: {
                 "feeds": [
-                    {"name": name, "url": f"https://x/{lang}/{name}.json"}
+                    {
+                        "name": name,
+                        "url": f"https://gbfs.example.com/{lang}/{name}.json",
+                    }
                     for name in ("station_information", "station_status")
                 ]
             }
@@ -97,8 +102,11 @@ def test_resolve_feeds_language_match(
     languages: tuple[str, ...], language: str | None, expected: str
 ) -> None:
     """GBFS 1.x/2.x: exact tag, then primary subtag, then the first feed set."""
-    feeds = resolve_feeds(_discovery(*languages), language)
-    assert feeds["station_status"] == f"https://x/{expected}/station_status.json"
+    feeds = resolve_feeds(_discovery(*languages), language, GBFS_URL)
+    assert (
+        feeds["station_status"]
+        == f"https://gbfs.example.com/{expected}/station_status.json"
+    )
 
 
 @pytest.mark.parametrize(
@@ -122,19 +130,24 @@ def test_localized_text_language_match(
 def test_resolve_feeds_invalid() -> None:
     """Invalid structures raise InvalidFeed."""
     with pytest.raises(InvalidFeed):
-        resolve_feeds({"hello": "world"})
+        resolve_feeds({"hello": "world"}, None, GBFS_URL)
     with pytest.raises(InvalidFeed):
-        resolve_feeds({"data": {"en": {"feeds": []}}})
+        resolve_feeds({"data": {"en": {"feeds": []}}}, None, GBFS_URL)
     # Missing station_status
     with pytest.raises(InvalidFeed):
         resolve_feeds(
             {
                 "data": {
                     "feeds": [
-                        {"name": "station_information", "url": "https://x/si.json"}
+                        {
+                            "name": "station_information",
+                            "url": "https://gbfs.example.com/si.json",
+                        }
                     ]
                 }
-            }
+            },
+            None,
+            GBFS_URL,
         )
 
 

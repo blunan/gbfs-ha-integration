@@ -5,10 +5,13 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+import ipaddress
 import logging
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import aiohttp
+from yarl import URL
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -24,6 +27,7 @@ from .const import (
     FEED_STATION_STATUS,
     FEED_VEHICLE_TYPES,
     MAX_SCAN_INTERVAL,
+    USED_FEEDS,
     CannotConnect,
     GbfsError,
     InvalidFeed,
@@ -40,7 +44,135 @@ EBIKE_PROPULSION_TYPES = frozenset({"electric_assist", "electric"})
 # The largest integer a float holds exactly, so sums of counts stay finite
 MAX_COUNT = 2**53
 
+# Feeds an operator publishes are untrusted: a feed must not be able to make the
+# integration fetch the user's own network. Names under these suffixes resolve
+# only on a local network or are reserved for one.
+INTERNAL_SUFFIXES = (
+    ".localhost",
+    ".localdomain",
+    ".local",
+    ".internal",
+    ".lan",
+    ".home",
+    ".home.arpa",
+)
+INVALID_URL = "<invalid URL>"
+MASK = "***"
+# IPv6 prefixes that carry an IPv4 address in their last 32 bits: NAT64, the
+# deprecated IPv4-compatible form and SIIT
+EMBEDDED_IPV4_NETWORKS = (
+    ipaddress.IPv6Network("64:ff9b::/96"),
+    ipaddress.IPv6Network("::/96"),
+    ipaddress.IPv6Network("::ffff:0:0:0/96"),
+)
+
 type GbfsConfigEntry = ConfigEntry[GbfsCoordinator]
+
+
+def sanitize_url(url: str) -> str:
+    """Return the URL without credentials, for logs, errors and diagnostics.
+
+    Drops the userinfo and the fragment and masks every query value, keeping the
+    keys. A bare query token has no key, so it is masked whole. The path is kept.
+    Never raises: input that can't be parsed, or that holds control characters a
+    feed could use to forge log lines, gives a placeholder.
+    """
+    try:
+        parts = urlsplit(url)
+        # A port that isn't a number means the netloc was cut short, for example
+        # at a "/" in a password, so what is left of the userinfo can't be told apart
+        _ = parts.port
+        query = "&".join(
+            f"{key}={MASK}" if sep else MASK
+            for key, sep, _ in (
+                pair.partition("=") for pair in parts.query.split("&") if pair
+            )
+        )
+        result = urlunsplit(
+            parts._replace(
+                netloc=parts.netloc.rpartition("@")[2], query=query, fragment=""
+            )
+        )
+    except Exception:
+        return INVALID_URL
+    return result if result.isprintable() else INVALID_URL
+
+
+def _is_global(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Return True if the address is public, including any IPv4 address it embeds.
+
+    ipaddress already treats 6to4, Teredo and IPv4-mapped literals as non-global
+    when they embed a private address. It calls NAT64, IPv4-compatible and SIIT
+    addresses global whatever they embed, and multicast and site-local ones
+    global too, so those are handled here.
+    """
+    if not address.is_global or address.is_multicast:
+        return False
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.is_site_local:
+            return False
+        if any(address in network for network in EMBEDDED_IPV4_NETWORKS):
+            return ipaddress.IPv4Address(address.packed[-4:]).is_global
+    return True
+
+
+def _is_internal_host(host: str) -> bool:
+    """Return True if the host is, or can resolve to, a non-public address.
+
+    Takes the host as yarl reports it, which is what aiohttp connects to. It
+    flags IP literals that aren't globally routable, forms a resolver can read as
+    IPv4 (`127.1`, `2130706433`, `0x7f.0.0.1`), and names that are local by
+    convention: `localhost`, a single label such as `supervisor`, and the
+    suffixes in INTERNAL_SUFFIXES. It can't see what a public name resolves to.
+    """
+    host = host.lower().removesuffix(".")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        return not _is_global(address)
+    labels = host.split(".")
+    # An empty label (`a..b`) isn't a valid name: fail closed
+    if "" in labels or len(labels) == 1:
+        return True
+    last = labels[-1]
+    return (
+        last.isdigit()
+        or last.startswith("0x")
+        or host == "localhost"
+        or host.endswith(INTERNAL_SUFFIXES)
+    )
+
+
+def feed_host(url: str) -> str | None:
+    """Return the host of an absolute http(s) URL, or None if it isn't usable.
+
+    Uses the parser aiohttp uses, so a URL accepted here is one it can request,
+    and the host is the one it connects to.
+    """
+    try:
+        parsed = URL(url)
+        host = parsed.host
+    except Exception:
+        return None
+    if parsed.scheme not in ("http", "https") or not parsed.absolute or not host:
+        return None
+    return host
+
+
+def _error_reason(err: Exception) -> str:
+    """Describe a failed request without echoing the request URL.
+
+    aiohttp puts the URL, with any credentials, in the text of most of its errors.
+    Only a status and reason, and a connection failure's host and port, are safe
+    to show. Even a timeout isn't: aiohttp's ConnectionTimeoutError names the URL.
+    """
+    if isinstance(err, aiohttp.ClientResponseError):
+        return f"{err.status} {err.message}".strip()
+    if isinstance(err, aiohttp.ClientConnectorError):
+        return str(err)
+    return type(err).__name__
 
 
 async def async_fetch_json(session: aiohttp.ClientSession, url: str) -> dict[str, Any]:
@@ -50,12 +182,15 @@ async def async_fetch_json(session: aiohttp.ClientSession, url: str) -> dict[str
             resp.raise_for_status()
             # Set content_type=None because some feeds return JSON as text/plain
             data = await resp.json(content_type=None)
+    # The errors chained to these ones carry the raw URL, so they aren't chained
     except (aiohttp.ClientError, TimeoutError) as err:
-        raise CannotConnect(f"Error querying {url}: {err}") from err
-    except ValueError as err:
-        raise InvalidFeed(f"Invalid JSON in {url}") from err
+        raise CannotConnect(
+            f"Error querying {sanitize_url(url)}: {_error_reason(err)}"
+        ) from None
+    except ValueError:
+        raise InvalidFeed(f"Invalid JSON in {sanitize_url(url)}") from None
     if not isinstance(data, dict):
-        raise InvalidFeed(f"Unexpected response in {url}")
+        raise InvalidFeed(f"Unexpected response in {sanitize_url(url)}")
     return data
 
 
@@ -70,7 +205,7 @@ async def async_fetch_stations(
     TypeError.
     """
     discovery = await async_fetch_json(session, url)
-    feeds = resolve_feeds(discovery, language)
+    feeds = resolve_feeds(discovery, language, url)
 
     info = await async_fetch_json(session, feeds[FEED_STATION_INFORMATION])
     try:
@@ -110,9 +245,18 @@ def _pick_language[T](items: Iterable[tuple[Any, T]], language: str | None) -> T
 
 
 def resolve_feeds(
-    discovery: dict[str, Any], language: str | None = None
+    discovery: dict[str, Any], language: str | None, discovery_url: str
 ) -> dict[str, str]:
-    """Resolve gbfs.json discovery payload to a feed-name-to-URL mapping."""
+    """Resolve gbfs.json discovery payload to a feed-name-to-URL mapping.
+
+    Returns only the feeds the integration requests (USED_FEEDS) that have a
+    usable URL: absolute, http or https, with a host. A required feed without
+    one raises InvalidFeed, and an optional one is skipped. When the discovery
+    URL is public, a feed on an internal host is rejected or skipped the same
+    way, so a public feed can't point the integration at the user's network. A
+    discovery file on an internal host, such as a feed served on the LAN, may
+    list internal feeds.
+    """
     data = discovery.get("data")
     if not isinstance(data, dict):
         raise InvalidFeed("gbfs.json does not contain the 'data' key")
@@ -131,19 +275,43 @@ def resolve_feeds(
         if feeds_list is None:
             raise InvalidFeed("gbfs.json does not contain any feed list")
 
-    # Entries with a non-string name or URL are unusable: a URL that isn't text
-    # would otherwise reach the HTTP client and raise a raw TypeError.
+    # Only the feeds the integration requests are kept: their names are constants,
+    # so no text from the feed reaches a message or a log, however long the list.
+    # Entries with a non-string URL are unusable: it would otherwise reach the
+    # HTTP client and raise a raw TypeError.
     feeds = {
         feed["name"]: feed["url"]
         for feed in feeds_list
         if isinstance(feed, dict)
-        and isinstance(feed.get("name"), str)
+        and feed.get("name") in USED_FEEDS
         and isinstance(feed.get("url"), str)
     }
     for required in (FEED_STATION_INFORMATION, FEED_STATION_STATUS):
         if required not in feeds:
             raise InvalidFeed(f"The GBFS feed does not publish {required}")
-    return feeds
+
+    # An unusable discovery host is treated as public: fail closed
+    discovery_host = feed_host(discovery_url)
+    guard = discovery_host is None or not _is_internal_host(discovery_host)
+    usable: dict[str, str] = {}
+    for name, url in feeds.items():
+        required = name in (FEED_STATION_INFORMATION, FEED_STATION_STATUS)
+        shown = sanitize_url(url)
+        if (host := feed_host(url)) is None:
+            if required:
+                raise InvalidFeed(f"The URL of {name} is not usable: {shown}")
+            _LOGGER.debug("Skipping feed %s: unusable URL %s", name, shown)
+        elif guard and _is_internal_host(host):
+            if required:
+                raise InvalidFeed(
+                    f"The URL of {name} is on an internal address: {shown}"
+                )
+            _LOGGER.warning(
+                "Skipping feed %s: its URL %s is on an internal address", name, shown
+            )
+        else:
+            usable[name] = url
+    return usable
 
 
 def localized_text(value: Any, language: str | None) -> str | None:

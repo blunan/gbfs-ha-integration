@@ -83,6 +83,7 @@ scripts/test                         # Full pytest suite
 scripts/test tests/test_sensor.py    # One test module
 scripts/test -k options              # Tests matching an expression
 scripts/develop                      # Run local Home Assistant with this integration
+scripts/audit-feeds                  # Check the guard against every system in MobilityData's catalog (network; not in CI)
 ```
 
 Use the helper scripts rather than inventing alternate commands. Check `scripts/*`, `requirements.txt`, and workflow files if a command changes.
@@ -106,6 +107,7 @@ Keep setup, unload, reload, platform forwarding, and device-registry cleanup con
 - Resolve feed URLs from `gbfs.json` according to the published GBFS version.
 - GBFS 3.0 publishes feeds under `data.feeds`; GBFS 1.x/2.x use language-keyed feed data. Preserve language matching and fallback behavior.
 - `station_information` and `station_status` are required for this station-based integration. Reject unsupported/incomplete feeds with the integration's established exception types.
+- Only the feeds the integration requests (`USED_FEEDS`) are read from `gbfs.json`; the rest are ignored. Their URLs must be absolute `http(s)` URLs with a host. When the discovery host is public, reject internal sub-feed hosts (required feed: `InvalidFeed`; optional feed: skip with a warning). URLs in messages, logs and diagnostics go through `sanitize_url`. Run `scripts/audit-feeds` after changing either rule.
 - Use Home Assistant's shared `aiohttp` client session; do not create an independent session for routine requests.
 - Preserve the existing request timeout and JSON parsing behavior, including feeds that return JSON with a non-JSON content-type header.
 - Map connection/HTTP failures and malformed or structurally invalid feed data to the existing `GbfsError` hierarchy. Avoid leaking raw implementation exceptions into config-flow or coordinator UX.

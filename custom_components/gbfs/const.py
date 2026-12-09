@@ -15,6 +15,14 @@ FEED_STATION_INFORMATION = "station_information"
 FEED_STATION_STATUS = "station_status"
 FEED_SYSTEM_INFORMATION = "system_information"
 FEED_VEHICLE_TYPES = "vehicle_types"
+# The only feeds the integration requests. Other names in a gbfs.json are
+# ignored, so an untrusted name never reaches a log line
+USED_FEEDS = (
+    FEED_STATION_INFORMATION,
+    FEED_STATION_STATUS,
+    FEED_SYSTEM_INFORMATION,
+    FEED_VEHICLE_TYPES,
+)
 
 
 class GbfsError(Exception):

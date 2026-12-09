@@ -22,7 +22,9 @@
     "error": {
       "cannot_connect": "Failed to connect to the feed",
       "invalid_feed": "The URL does not point to a valid GBFS feed",
-      "no_stations": "Select at least one station"
+      "invalid_url": "Enter a full URL that starts with http:// or https://",
+      "no_stations": "Select at least one station",
+      "unknown": "Unexpected error, check the Home Assistant logs"
     },
     "abort": {
       "already_configured": "This GBFS feed is already configured"
