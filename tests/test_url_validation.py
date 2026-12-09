@@ -111,6 +111,9 @@ INTERNAL_HOSTS = [
     "[fec0::1]",
     "224.0.0.1",
     "[ff02::1]",
+    "[64:ff9b::e000:1]",
+    "[::224.0.0.1]",
+    "[::ffff:0:224.0.0.1]",
     "localhost.localdomain",
     "nas.home",
 ]
@@ -215,6 +218,46 @@ def _requested(aioclient_mock) -> list[str]:
         ),
         pytest.param("/gbfs/en/x.json", "/gbfs/en/x.json", id="relative_unchanged"),
         pytest.param("", "", id="empty"),
+        pytest.param(
+            f"https://gbfs.example.com/gbfs.json?{SECRET};k=v",
+            "https://gbfs.example.com/gbfs.json?***;k=***",
+            id="semicolon_bare_token",
+        ),
+        pytest.param(
+            "https://gbfs.example.com/gbfs.json?a=1;b=2",
+            "https://gbfs.example.com/gbfs.json?a=***;b=***",
+            id="semicolon_pairs",
+        ),
+        pytest.param(
+            "https://gbfs.example.com/gbfs.json?a=1&b=2",
+            "https://gbfs.example.com/gbfs.json?a=***&b=***",
+            id="ampersand_pairs",
+        ),
+        pytest.param(
+            f"https://gbfs.example.com/gbfs.json?a=1&b=2;{SECRET}",
+            "https://gbfs.example.com/gbfs.json?a=***&b=***;***",
+            id="mixed_separators",
+        ),
+        pytest.param(
+            "https://gbfs.example.com/gbfs.json?a=1;;&b=2&",
+            "https://gbfs.example.com/gbfs.json?a=***&b=***",
+            id="empty_pairs_dropped",
+        ),
+        pytest.param(
+            "https://gbfs.example.com/gbfs.json?;a=1",
+            "https://gbfs.example.com/gbfs.json?a=***",
+            id="leading_separator",
+        ),
+        pytest.param(
+            "https://gbfs.example.com/gbfs.json?&;&",
+            "https://gbfs.example.com/gbfs.json",
+            id="only_separators",
+        ),
+        pytest.param(
+            "https://gbfs.example.com/gbfs.json?==x",
+            "https://gbfs.example.com/gbfs.json?=***",
+            id="empty_key",
+        ),
     ],
 )
 def test_sanitize_url(url: str, expected: str) -> None:
@@ -226,8 +269,45 @@ def test_sanitize_url(url: str, expected: str) -> None:
     "url",
     [
         pytest.param("http://[::1", id="unbalanced_bracket"),
-        # A "/" in the password cuts the netloc short and leaves part of it as a port
+        # A "/" in the password cuts the netloc short and leaves the "@" in the path
         pytest.param(f"https://user:{PASSWORD}/x@gbfs.example.com/", id="slash_in_pw"),
+        # The same cut after a numeric or empty port, which parses as a valid port
+        pytest.param(
+            f"https://alice:1234/{SECRET}@gbfs.example.com/gbfs.json",
+            id="slash_in_pw_numeric",
+        ),
+        pytest.param(
+            f"https://alice:/{SECRET}@gbfs.example.com/gbfs.json",
+            id="slash_in_pw_empty",
+        ),
+        pytest.param("https://gbfs.example.com/a@b/gbfs.json", id="at_sign_in_path"),
+        # The "@" that ends the userinfo lands after a "/", "?" or "#" cut
+        pytest.param(
+            f"https://alice:1234?{SECRET}@gbfs.example.com/", id="at_sign_in_query"
+        ),
+        pytest.param(
+            f"https://alice:1234#{SECRET}@gbfs.example.com/", id="at_sign_in_fragment"
+        ),
+        pytest.param(
+            f"https://gbfs.example.com/gbfs.json?k={SECRET}@x",
+            id="at_sign_in_query_value",
+        ),
+        pytest.param(
+            f"https://alice:1234/{SECRET}?x@gbfs.example.com/gbfs.json",
+            id="cut_at_slash_then_query",
+        ),
+        pytest.param(
+            f"https://alice:1234/{SECRET}#x@gbfs.example.com/",
+            id="cut_at_slash_then_fragment",
+        ),
+        pytest.param(
+            f"https://alice:?{SECRET}=x@gbfs.example.com/", id="cut_key_in_query"
+        ),
+        pytest.param(f"https://{SECRET}?en@gbfs.example.com/", id="cut_in_user"),
+        pytest.param("https://u:p@ss/x?y@gbfs.example.com/", id="cut_after_userinfo"),
+        # Defense in depth: a malformed port stays out of the logs
+        pytest.param("https://h.example:99999/gbfs.json", id="port_out_of_range"),
+        pytest.param("https://h.example:abc/gbfs.json", id="port_not_a_number"),
         pytest.param("https://gbfs.example.com/\x1b[31m", id="control_character"),
         pytest.param("https://gbfs.example.com/ x", id="line_separator"),
         pytest.param(None, id="none"),
@@ -275,12 +355,18 @@ def test_sanitize_url_drops_line_breaks() -> None:
         "::a00:1",
         "::ffff:0:127.0.0.1",
         "::ffff:0:a00:1",
+        "64:ff9b::a9fe:a9fe",
         # Site-local and multicast
         "fec0::1",
         "224.0.0.1",
         "239.255.255.250",
         "ff02::1",
         "ff05::2",
+        # Multicast IPv4 embedded in an IPv6 literal
+        "64:ff9b::e000:1",
+        "::224.0.0.1",
+        "::ffff:0:224.0.0.1",
+        "::ffff:224.0.0.1",
         "2002:7f00:1::",
         "2001:0:4136:e378:8000:63bf:80ff:fffe",
         # Forms a resolver can read as IPv4
@@ -327,6 +413,7 @@ def test_is_internal_host(host: str) -> None:
         "64:ff9b::808:808",
         "::808:808",
         "::ffff:0:808:808",
+        "::ffff:8.8.8.8",
         "2001:4860:4860::8888",
         "xn--mnchen-3ya.de",
         # Only a whole label or suffix counts

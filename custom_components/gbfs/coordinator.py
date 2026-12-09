@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 import ipaddress
 import json
 import logging
+import re
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -80,24 +81,37 @@ def sanitize_url(url: str) -> str:
     """Return the URL without credentials, for logs, errors and diagnostics.
 
     Drops the userinfo and the fragment and masks every query value, keeping the
-    keys. A bare query token has no key, so it is masked whole. The path is kept.
-    Never raises: input that can't be parsed, or that holds control characters a
+    keys and the `&` or `;` that separates them. A bare query token has no key,
+    so it is masked whole. The path is kept. Never raises: input that can't be
+    parsed, that has an "@" after the host, or that holds control characters a
     feed could use to forge log lines, gives a placeholder.
     """
     try:
         parts = urlsplit(url)
-        # A port that isn't a number means the netloc was cut short, for example
-        # at a "/" in a password, so what is left of the userinfo can't be told apart
+        # An unencoded "/", "?" or "#" in a password ends the netloc early, so part
+        # of the password reads as a host, path or query, and the "@" that ended
+        # the userinfo lands after the cut. No parser sees a password there, so
+        # refuse any "@" after the host. A legitimate one is refused too: it costs
+        # only the readable URL in a log.
+        if "@" in f"{parts.path}{parts.query}{parts.fragment}":
+            return INVALID_URL
+        # Defense in depth: keep a malformed port (not a number, out of range) out
+        # of the logs
         _ = parts.port
-        query = "&".join(
-            f"{key}={MASK}" if sep else MASK
-            for key, sep, _ in (
-                pair.partition("=") for pair in parts.query.split("&") if pair
-            )
-        )
+        # Pairs split on "&" and ";", each kept as it was; empty pairs are dropped
+        pieces = re.split("([&;])", parts.query)
+        pairs: list[str] = []
+        for sep, pair in zip(["", *pieces[1::2]], pieces[::2], strict=True):
+            if pair:
+                key, equals, _value = pair.partition("=")
+                pairs.append(
+                    (sep if pairs else "") + (key + "=" + MASK if equals else MASK)
+                )
         result = urlunsplit(
             parts._replace(
-                netloc=parts.netloc.rpartition("@")[2], query=query, fragment=""
+                netloc=parts.netloc.rpartition("@")[2],
+                query="".join(pairs),
+                fragment="",
             )
         )
     except Exception:
@@ -111,7 +125,8 @@ def _is_global(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     ipaddress already treats 6to4, Teredo and IPv4-mapped literals as non-global
     when they embed a private address. It calls NAT64, IPv4-compatible and SIIT
     addresses global whatever they embed, and multicast and site-local ones
-    global too, so those are handled here.
+    global too, so those are handled here. The embedded IPv4 address gets every
+    check, multicast included.
     """
     if not address.is_global or address.is_multicast:
         return False
@@ -119,7 +134,7 @@ def _is_global(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
         if address.is_site_local:
             return False
         if any(address in network for network in EMBEDDED_IPV4_NETWORKS):
-            return ipaddress.IPv4Address(address.packed[-4:]).is_global
+            return _is_global(ipaddress.IPv4Address(address.packed[-4:]))
     return True
 
 

@@ -21,7 +21,7 @@ The downloaded JSON file contains:
 - List of vehicle type IDs identified as e-bikes.
 - Raw station metadata (`station_info`) and live status records (`station_status`). Non-finite numbers a feed sends (`NaN`, `Infinity`, `-Infinity`) appear as the strings `"NaN"`, `"Infinity"` and `"-Infinity"`.
 
-Feed data is public. Diagnostics show the configured URL without credentials (`user:password@`) or fragment, and with every query value replaced by `***` (`?key=abc&lang=en` shows as `?key=***&lang=***`). The path isn't redacted, so check it for a key before you share the file.
+Feed data is public. Diagnostics show the configured URL without credentials (`user:password@`) or fragment, and with every query value replaced by `***` (`?key=abc&lang=en` shows as `?key=***&lang=***`; `;` separates pairs too). The path isn't redacted, so check it for a key before you share the file. A URL with `@` after the host shows as an invalid-URL placeholder.
 
 ## Debug logs { #debug-logs }
 
