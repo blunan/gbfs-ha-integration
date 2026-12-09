@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 import json
+import math
 from typing import Any
 
 import aiohttp
@@ -340,6 +341,73 @@ def test_ebikes_fall_back_when_direct_count_invalid() -> None:
         ).ebikes_available
         is None
     )
+
+
+def _ebikes(counts: list[Any]) -> int | None:
+    """E-bikes from a vehicle_types_available breakdown alone."""
+    record = {"vehicle_types_available": counts}
+    return StationStatus.from_feed(record, {"ebike"}).ebikes_available
+
+
+def test_ebikes_sum_counts_of_ebike_types() -> None:
+    counts = [
+        {"vehicle_type_id": "classic", "count": 5},
+        {"vehicle_type_id": "ebike", "count": 3},
+        {"vehicle_type_id": "ebike", "count": 4.0},
+    ]
+    assert _ebikes(counts) == 7
+    assert _ebikes([{"vehicle_type_id": "ebike", "count": 0}]) == 0
+    # Exactly the bound is still exact
+    assert _ebikes([{"vehicle_type_id": "ebike", "count": 2**53}]) == 2**53
+
+
+def test_ebikes_without_ebike_entries_are_zero() -> None:
+    """A breakdown of other types, or an empty one, says there are no e-bikes."""
+    assert _ebikes([{"vehicle_type_id": "classic", "count": 5}]) == 0
+    assert _ebikes([]) == 0
+
+
+@pytest.mark.parametrize("bad", ["bad", -1, True, 2.5, None, 2**53 + 2, math.nan])
+def test_ebikes_with_invalid_count_are_unknown(bad: Any) -> None:
+    """An invalid e-bike count gives unknown, not a sum that undercounts."""
+    only_bad = [{"vehicle_type_id": "ebike", "count": bad}]
+    assert _ebikes(only_bad) is None
+    mixed = [
+        {"vehicle_type_id": "ebike", "count": 3},
+        {"vehicle_type_id": "ebike", "count": bad},
+        {"vehicle_type_id": "ebike", "count": 4},
+    ]
+    assert _ebikes(mixed) is None
+    # Another type's invalid count, a non-dict item and a missing count don't
+    # matter unless the entry is an e-bike one
+    ignored = [
+        {"vehicle_type_id": "classic", "count": bad},
+        "x",
+        None,
+        {"vehicle_type_id": "ebike", "count": 3},
+    ]
+    assert _ebikes(ignored) == 3
+    missing = [{"vehicle_type_id": "ebike"}]
+    assert _ebikes(missing) is None
+
+
+def test_ebikes_sum_above_the_bound_is_unknown() -> None:
+    """Each count is valid, but the total passes 2**53, where floats lose digits."""
+    counts = [
+        {"vehicle_type_id": "ebike", "count": 2**53},
+        {"vehicle_type_id": "ebike", "count": 1},
+    ]
+    assert _ebikes(counts) is None
+    two = [{"vehicle_type_id": "ebike", "count": 2**53}] * 2
+    assert _ebikes(two) is None
+
+
+def test_ebikes_direct_count_still_wins_over_invalid_breakdown() -> None:
+    record = {
+        "num_ebikes_available": 2,
+        "vehicle_types_available": [{"vehicle_type_id": "ebike", "count": "bad"}],
+    }
+    assert StationStatus.from_feed(record, {"ebike"}).ebikes_available == 2
 
 
 @pytest.mark.parametrize(
@@ -778,7 +846,7 @@ V3_BAD_BREAKDOWNS = [
     [{"vehicle_type_id": "ebike", "count": -3}],
     [{"vehicle_type_id": "ebike", "count": True}],
     [{"vehicle_type_id": "ebike", "count": -1.0}],
-    # Whole-number floats too large to sum: ignored, never an overflow
+    # Whole-number floats too large to sum: unknown, never an overflow
     [
         {"vehicle_type_id": "ebike", "count": 1e308},
         {"vehicle_type_id": "ebike", "count": 1e308},
@@ -830,9 +898,15 @@ async def test_poll_survives_hostile_station_value_v3(
     assert state("sensor.station_alpha_bikes_disabled").state == disabled
     assert state("sensor.station_alpha_docks_available").state == "30"
     assert state("binary_sensor.station_alpha_renting").state == "on"
-    # Entries that can't be counted add nothing; a non-list breakdown is unknown
+    # An e-bike entry with an invalid count makes the sum unknown, since a partial
+    # sum would undercount; other bad entries add nothing, and a non-list
+    # breakdown is unknown
     if field == "vehicle_types_available":
-        ebikes = "0" if isinstance(value, list) else "unknown"
+        invalid_ebike = isinstance(value, list) and any(
+            isinstance(item, dict) and item.get("vehicle_type_id") == "ebike"
+            for item in value
+        )
+        ebikes = "0" if isinstance(value, list) and not invalid_ebike else "unknown"
         assert state("sensor.station_alpha_e_bikes_available").state == ebikes
     else:
         assert state("sensor.station_alpha_e_bikes_available").state == "3"

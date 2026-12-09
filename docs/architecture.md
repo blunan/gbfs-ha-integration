@@ -86,7 +86,8 @@ Periodic Polling (Every 60s, or feed TTL up to 5 min)
 `async_fetch_json(session, url)` handles HTTP requests using Home Assistant's shared aiohttp client session:
 
 - Configured with a 30-second timeout.
-- Parses the body with Python's standard `json` module instead of Home Assistant's default parser (orjson). On adversarial input it's much cheaper (a 32 MiB body of empty objects measured 850 MB and 2 s, against 1,208 MB and 10 s), and no feed in the MobilityData catalog parses differently. A feed containing `NaN`, `Infinity` or integers beyond 64 bits therefore loads; before, `NaN` made the feed invalid and large integers were rounded.
+- Parses the body with Python's standard `json` module instead of Home Assistant's default parser (orjson). On adversarial input it's much cheaper (a 32 MiB body of empty objects measured 850 MB and 2 s, against 1,208 MB and 10 s), and no feed in the MobilityData catalog parses differently. A feed containing `NaN`, `Infinity` or integers beyond 64 bits therefore loads; before, `NaN` made the feed invalid and large integers were rounded. Sensors treat such values as invalid (unknown), and the diagnostics file writes non-finite numbers (`NaN`, `Infinity`, `-Infinity`, or a number too large for a float such as `1e400`) as the strings `"NaN"`, `"Infinity"` and `"-Infinity"`, so it stays valid JSON.
+- Decodes the body in its charset as received, then parses it; the parser skips whitespace around the JSON. Stripping bytes before decoding would break UTF-16 and UTF-32 feeds. A body that is empty or only whitespace is an unexpected response, and one padded with a form feed or vertical tab is invalid JSON, since JSON doesn't allow them as whitespace.
 - Ignores the content type when parsing JSON, accommodating operators that return JSON payloads with `text/plain` headers.
 - Honors the response's charset only if it's a known text charset (the UTF family, ASCII, Latin-1 and ISO-8859, Windows code pages 874 and 1250-1258, KOI8, Thai TIS-620, DOS 866 and the common Chinese, Japanese and Korean encodings). Anything else falls back to UTF-8, because some decoders, such as punycode, take quadratic time and a feed could stall Home Assistant.
 - Treats JSON nested too deeply as an invalid feed, not a crash.
@@ -111,7 +112,7 @@ The integration normalizes variations across GBFS specifications into a consiste
 - Evaluates renamed fields (`num_bikes_available` vs. 3.0 `num_vehicles_available`).
 - Converts `0`/`1` and boolean values into native Python booleans.
 - Treats an invalid value (a count that isn't a whole number from 0 to 2^53, non-boolean flag, out-of-range or non-RFC 3339 timestamp) as not reported instead of failing the poll. For renamed count fields, an invalid first name falls back to a valid second.
-- Resolves e-bikes from a valid `num_ebikes_available` first; if absent or invalid, aggregates counts from `vehicle_types_available` matching identified e-bike types.
+- Resolves e-bikes from a valid `num_ebikes_available` first; if absent or invalid, aggregates counts from `vehicle_types_available` matching identified e-bike types. If that breakdown lists an e-bike type with an invalid count, or the total exceeds 2^53, the value is unknown rather than a partial sum; a breakdown listing only other vehicle types gives 0.
 
 ## DataUpdateCoordinator implementation
 

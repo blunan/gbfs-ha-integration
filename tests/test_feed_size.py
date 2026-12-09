@@ -323,6 +323,78 @@ async def test_declared_charset_is_honored(
     assert data["name"] in (NAME, "Plaza €", "東京", "ภาษาไทย", "香港")
 
 
+WIDE_CHARSETS = ["utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"]
+
+
+def _padded(text: str, charset: str) -> bytes:
+    """JSON with JSON whitespace on both ends, encoded in a wide charset."""
+    return f" \r\n{text}\n\t ".encode(charset)
+
+
+@pytest.mark.parametrize("charset", WIDE_CHARSETS)
+async def test_whitespace_around_wide_text_is_parsed(
+    hass: HomeAssistant, aioclient_mock, charset: str
+) -> None:
+    """Whitespace is skipped after decoding, so it can't split a code unit.
+
+    Stripping the bytes first removed a single space or newline byte, which broke
+    a 2- or 4-byte code unit.
+    """
+    for text in ('{"name": "Plaza"}', ' {"name": "Plaza"}', '{"name": "Plaza"}\n'):
+        aioclient_mock.clear_requests()
+        aioclient_mock.get(
+            GBFS_URL,
+            content=text.encode(charset),
+            headers={"Content-Type": f"application/json; charset={charset}"},
+        )
+        assert await _fetch(hass) == {"name": "Plaza"}
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        GBFS_URL,
+        content=_padded('{"name": "Plaza"}', charset),
+        headers={"Content-Type": f"application/json; charset={charset}"},
+    )
+    assert await _fetch(hass) == {"name": "Plaza"}
+
+
+@pytest.mark.parametrize("padding", ["\x0c", "\x0b"], ids=["form_feed", "vtab"])
+async def test_non_json_whitespace_padding_is_invalid_json(
+    hass: HomeAssistant, aioclient_mock, padding: str
+) -> None:
+    """Form feed and vertical tab are ASCII whitespace but not JSON whitespace.
+
+    The old byte strip removed them; json.loads doesn't skip them.
+    """
+    aioclient_mock.get(GBFS_URL, content=f'{padding}{{"a": 1}}{padding}'.encode())
+
+    with pytest.raises(InvalidFeed) as err:
+        await _fetch(hass)
+    assert str(err.value) == f"Invalid JSON in {GBFS_URL}"
+
+
+@pytest.mark.parametrize(
+    ("text", "result"),
+    [
+        ("", None),
+        (" \r\n\t\x0c\x0b", None),
+        (' \n{"a": 1}\r\n', {"a": 1}),
+        ("[]", []),
+    ],
+)
+def test_parse_text_blank_is_none(text: str, result: Any) -> None:
+    """Blank text gives None without parsing, and JSON whitespace is skipped."""
+    assert _parse_text(text) == result
+
+
+@pytest.mark.parametrize("charset", WIDE_CHARSETS)
+def test_decode_body_keeps_whitespace(charset: str) -> None:
+    """The text is what the bytes say: nothing is stripped before decoding."""
+    text = ' {"a": 1}\n'
+    assert _decode_body(text.encode(charset), charset) == text
+    assert _decode_body(bytearray(text.encode(charset)), charset) == text
+
+
 @pytest.mark.parametrize(
     "charset",
     [
@@ -624,6 +696,30 @@ async def test_same_result_as_aiohttp_json(
                 await async_fetch_json(session, url)
         else:
             assert await async_fetch_json(session, url) == expected
+
+
+@pytest.mark.parametrize("charset", WIDE_CHARSETS)
+async def test_padded_wide_text_differs_from_aiohttp_json(server, charset: str) -> None:
+    """A documented divergence: aiohttp strips the bytes before it decodes.
+
+    That cuts a code unit of UTF-16 and UTF-32 text padded with whitespace, so
+    aiohttp's json() raises where this decoder parses.
+    """
+    # A leading space breaks the little-endian charsets, a trailing newline the
+    # big-endian ones; both ends cover every charset
+    body = ' {"a": 1}\n'.encode(charset)
+
+    async def handler(request: web.Request) -> web.Response:
+        return web.Response(
+            body=body, headers={"Content-Type": f"application/json; charset={charset}"}
+        )
+
+    base = await server(feed=handler)
+    async with aiohttp.ClientSession() as session:
+        async with session.get(f"{base}/feed") as resp:
+            with pytest.raises(UnicodeDecodeError):
+                await resp.json(content_type=None)
+        assert await async_fetch_json(session, f"{base}/feed") == {"a": 1}
 
 
 async def test_non_text_charset_is_read_as_utf8(server) -> None:
