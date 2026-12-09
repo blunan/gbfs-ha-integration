@@ -5,6 +5,11 @@ integration's own resolve_feeds on it, as the config flow would. A system it
 rejects, or an optional feed it drops, is a false positive of the URL checks or
 of the internal-address guard, or a feed that really is unusable.
 
+With --sizes, it also downloads station_information and station_status of every
+station-based system, and checks each body against the feed size cap and the
+integration's JSON parsing. It compares the stdlib parser with orjson, which
+Home Assistant's json_loads uses. That is about two more requests per system.
+
 Needs the dev environment (scripts/setup): it imports the integration. Run it
 rarely, it requests one file from every operator in the catalog.
 """
@@ -20,6 +25,7 @@ import io
 import json
 from pathlib import Path
 import sys
+import time
 from typing import Any
 
 import aiohttp
@@ -29,10 +35,18 @@ from custom_components.gbfs.config_flow import _unique_id
 from custom_components.gbfs.const import (
     FEED_STATION_INFORMATION,
     FEED_STATION_STATUS,
+    MAX_FEED_BYTES,
+    MAX_FEED_MIB,
     USED_FEEDS,
     InvalidFeed,
 )
-from custom_components.gbfs.coordinator import resolve_feeds, sanitize_url
+from custom_components.gbfs.coordinator import (
+    _decode_body,
+    _parse_text,
+    resolve_feeds,
+    sanitize_url,
+)
+from homeassistant.util.json import json_loads
 
 DEFAULT_CATALOG = (
     "https://raw.githubusercontent.com/MobilityData/gbfs/master/systems.csv"
@@ -46,12 +60,38 @@ CONNECTIONS = 32
 CONNECTIONS_PER_HOST = 4
 # gbfs.json files are a few kilobytes: anything larger isn't one
 MAX_BYTES = 4 * 1024 * 1024
+# The feeds measured by --sizes get a cap one chunk above the integration's, so a body
+# a little over it is measured instead of cut. Anything larger is reported as over
+# the cap without being read in full: 32 requests at a time are in memory.
+SIZES_MAX_BYTES = MAX_FEED_BYTES + 64 * 1024
 # On HTTP 429, the host gets one request at a time and none for Retry-After (at
 # most MAX_WAIT seconds), and the request that was refused is tried again
 MAX_ATTEMPTS = 4
 DEFAULT_WAIT = 5
 MAX_WAIT = 30
 REQUIRED = (FEED_STATION_INFORMATION, FEED_STATION_STATUS)
+
+
+class TooLarge(ValueError):
+    """The response is over the byte limit of the request."""
+
+
+@dataclass
+class Body:
+    """What --sizes found for one feed body."""
+
+    feed: str
+    url: str
+    size: int
+    # Over SIZES_MAX_BYTES: only the start was read, so the size is a lower bound
+    cut: bool = False
+    parse_error: str | None = None
+    # HTTP 200 with nothing but whitespace: an operator fault, like an HTTP error
+    empty: bool = False
+    # How stdlib and orjson differ, when one parses the body and the other doesn't
+    disagreement: str | None = None
+    stdlib_seconds: float = 0.0
+    orjson_seconds: float = 0.0
 
 
 @dataclass
@@ -64,6 +104,8 @@ class Result:
     station_based: bool = False
     rejected: list[str] = field(default_factory=list)
     dropped: list[str] = field(default_factory=list)
+    bodies: list[Body] = field(default_factory=list)
+    not_fetched: list[str] = field(default_factory=list)
 
 
 def esc(text: Any) -> str:
@@ -92,6 +134,15 @@ class Fetcher:
 
     async def get(self, url: str) -> bytes:
         """Return the body of url; raise ValueError with the reason on failure."""
+        return (await self.fetch(url))[0]
+
+    async def fetch(
+        self, url: str, max_bytes: int = MAX_BYTES
+    ) -> tuple[bytes, str | None]:
+        """Return the body of url and its charset; raise ValueError on failure.
+
+        A body over max_bytes raises TooLarge.
+        """
         try:
             host = self.hosts[URL(url).host or ""]
         except ValueError:
@@ -102,17 +153,19 @@ class Fetcher:
                 if host.limited:
                     async with host.serial:
                         await asyncio.sleep(max(0, host.resume_at - loop.time()))
-                        body = await self._request(url, host)
+                        body = await self._request(url, host, max_bytes)
                 else:
-                    body = await self._request(url, host)
+                    body = await self._request(url, host, max_bytes)
                 if body is not None:
                     return body
                 if attempt == MAX_ATTEMPTS:
                     raise ValueError("HTTP 429")
         raise AssertionError("unreachable")
 
-    async def _request(self, url: str, host: Host) -> bytes | None:
-        """Return the body, or None after an HTTP 429 (which pauses the host)."""
+    async def _request(
+        self, url: str, host: Host, max_bytes: int
+    ) -> tuple[bytes, str | None] | None:
+        """Return the body and charset, or None after an HTTP 429 (which pauses the host)."""
         async with self.total:
             try:
                 async with self.session.get(url, timeout=TIMEOUT) as resp:
@@ -131,9 +184,9 @@ class Fetcher:
                     body = bytearray()
                     async for chunk in resp.content.iter_chunked(65536):
                         body += chunk
-                        if len(body) > MAX_BYTES:
-                            raise ValueError("response too large")
-                    return bytes(body)
+                        if len(body) > max_bytes:
+                            raise TooLarge("response too large")
+                    return bytes(body), resp.charset
             except (aiohttp.ClientError, TimeoutError) as err:
                 # The text of aiohttp errors holds the URL, which can hold a key
                 raise ValueError(type(err).__name__) from None
@@ -164,8 +217,85 @@ def listed(feeds: list[Any]) -> dict[str, str]:
     }
 
 
-async def audit_system(fetcher: Fetcher, system: str, url: str) -> Result:
+def _parse_seconds(parse: Any, text: str) -> tuple[Any, str | None, float]:
+    """Parse text; return the value, the error type and message, and the time."""
+    start = time.perf_counter()
+    try:
+        value = parse(text)
+    except (ValueError, RecursionError) as err:
+        return (
+            None,
+            f"{type(err).__name__}: {str(err)[:80]}",
+            time.perf_counter() - start,
+        )
+    return value, None, time.perf_counter() - start
+
+
+def check_body(feed: str, url: str, body: bytes, charset: str | None) -> Body:
+    """Measure a body, parse it as the integration does and compare the parsers.
+
+    Text and parse trees can be 100 MB each for a big body, and many bodies are in
+    flight, so they are dropped as soon as they have been compared.
+    """
+    result = Body(feed, sanitize_url(url), len(body))
+    try:
+        text = _decode_body(body, charset)
+    except ValueError as err:
+        result.parse_error = f"invalid JSON ({type(err).__name__})"
+        return result
+    data, error, result.stdlib_seconds = _parse_seconds(_parse_text, text)
+    if error:
+        result.parse_error = f"invalid JSON ({error.split(':')[0]})"
+    elif data is None:
+        result.empty = True
+    elif not isinstance(data, dict):
+        result.parse_error = "not a JSON object"
+    if text:
+        other, orjson_error, result.orjson_seconds = _parse_seconds(json_loads, text)
+        if bool(error) != bool(orjson_error):
+            result.disagreement = (
+                f"stdlib: {esc(error or 'parses')}, "
+                f"orjson: {esc(orjson_error or 'parses')}"
+            )
+        elif not error and data != other:
+            # orjson reads an integer beyond 64 bits as a float. Both parsers
+            # succeeded, so there is no NaN here to make equal values differ.
+            result.disagreement = "both parse, to different values"
+        del other
+    del data, text
+    return result
+
+
+async def audit_bodies(
+    fetcher: Fetcher, result: Result, feeds: list[tuple[str, str]]
+) -> None:
+    """Fetch the required feeds of a system and record how each body fares."""
+
+    async def one(feed: str, url: str) -> None:
+        try:
+            body, charset = await fetcher.fetch(url, SIZES_MAX_BYTES)
+        except TooLarge:
+            result.bodies.append(
+                Body(
+                    feed,
+                    sanitize_url(url),
+                    SIZES_MAX_BYTES,
+                    cut=True,
+                )
+            )
+        except ValueError as err:
+            result.not_fetched.append(f"{feed} {sanitize_url(url)} | {esc(err)}")
+        else:
+            result.bodies.append(check_body(feed, url, body, charset))
+
+    await asyncio.gather(*(one(feed, url) for feed, url in feeds))
+
+
+async def audit_system(
+    fetcher: Fetcher, system: str, url: str, sizes: bool = False
+) -> Result:
     result = Result(system, sanitize_url(url))
+    to_measure: dict[str, str] = {}  # URL -> feed name
     # What the config flow checks before it fetches anything
     if _unique_id(url) is None:
         result.rejected.append("the config flow shows invalid_url")
@@ -199,6 +329,14 @@ async def audit_system(fetcher: Fetcher, system: str, url: str) -> Result:
             for name, feed_url in published.items()
             if name not in resolved
         )
+        # Languages often list the same files: each URL is fetched once
+        for name in REQUIRED:
+            if name in resolved:
+                to_measure.setdefault(resolved[name], name)
+    if sizes:
+        await audit_bodies(
+            fetcher, result, [(name, feed_url) for feed_url, name in to_measure.items()]
+        )
     return result
 
 
@@ -213,7 +351,57 @@ def read_catalog(rows: str) -> list[tuple[str, str]]:
     ]
 
 
-async def run(catalog: str) -> int:
+def report_sizes(results: list[Result]) -> bool:
+    """Print the --sizes findings; return True if any body is a failure."""
+    bodies = [(r, b) for r in results for b in r.bodies]
+    over = [(r, b) for r, b in bodies if b.size > MAX_FEED_BYTES]
+    unparsed = [(r, b) for r, b in bodies if b.parse_error]
+    empty = [(r, b) for r, b in bodies if b.empty]
+    disagree = [(r, b) for r, b in bodies if b.disagreement]
+    not_fetched = [(r, line) for r in results for line in r.not_fetched]
+    mb = 1_000_000
+    print(
+        f"\nSizes: {len(bodies)} bodies from {sum(bool(r.bodies) for r in results)} systems"
+    )
+    print(f"Limit: {MAX_FEED_MIB} MiB ({MAX_FEED_BYTES / mb:.2f} MB)")
+    print("Largest:")
+    for r, b in sorted(bodies, key=lambda rb: rb[1].size, reverse=True)[:10]:
+        shown = f"over {b.size / mb:.2f} MB" if b.cut else f"{b.size / mb:.2f} MB"
+        print(
+            f"  {shown:>16}  {b.size / MAX_FEED_BYTES:6.1%}  {esc(r.system)} | {b.feed}"
+        )
+    print(f"Over the limit: {len(over)}")
+    print(f"Not parsed by the integration's helper: {len(unparsed)}")
+    print(f"Empty body (not counted as a failure): {len(empty)}")
+    # Informational: the integration parses with stdlib alone
+    print(f"stdlib and orjson disagree (not counted as a failure): {len(disagree)}")
+    for name in ("stdlib", "orjson"):
+        times = [getattr(b, f"{name}_seconds") for _, b in bodies]
+        print(
+            f"Parse time, {name}: total {sum(times):.2f} s, longest {max(times, default=0):.3f} s"
+        )
+    print(f"Bodies not fetched (not counted as a failure): {len(not_fetched)}")
+    reasons = collections.Counter(line.rsplit(" | ", 1)[-1] for _, line in not_fetched)
+    for reason, count in reasons.most_common():
+        print(f"  {count:4d}  {reason}")
+    for title, found, detail in (
+        ("Over the limit", over, lambda b: f"{b.size} bytes"),
+        ("Not parsed by the helper", unparsed, lambda b: b.parse_error),
+        ("Empty body (not counted as a failure)", empty, lambda b: "empty body"),
+        (
+            "stdlib and orjson disagree (not counted as a failure)",
+            disagree,
+            lambda b: b.disagreement,
+        ),
+    ):
+        if found:
+            print(f"\n{title}:")
+            for r, b in found:
+                print(f"  {esc(r.system)} | {b.url} | {detail(b)}")
+    return bool(over or unparsed)
+
+
+async def run(catalog: str, sizes: bool = False) -> int:
     connector = aiohttp.TCPConnector(limit=0, limit_per_host=CONNECTIONS_PER_HOST)
     async with aiohttp.ClientSession(
         connector=connector, headers={"User-Agent": USER_AGENT}
@@ -225,7 +413,7 @@ async def run(catalog: str) -> int:
             rows = Path(catalog).read_text(encoding="utf-8-sig")
         systems = read_catalog(rows)
         results = await asyncio.gather(
-            *(audit_system(fetcher, system, url) for system, url in systems)
+            *(audit_system(fetcher, system, url, sizes) for system, url in systems)
         )
 
     unreachable = [r for r in results if r.error]
@@ -255,7 +443,10 @@ async def run(catalog: str) -> int:
             for r in found:
                 for line in detail(r):
                     print(f"  {esc(r.system)} | {r.url} | {line}")
-    return 1 if rejected or dropped else 0
+    failed = bool(rejected or dropped)
+    if sizes:
+        failed = report_sizes(results) or failed
+    return 1 if failed else 0
 
 
 def main() -> int:
@@ -267,7 +458,15 @@ def main() -> int:
         default=DEFAULT_CATALOG,
         help="systems.csv as a path or URL (default: %(default)s)",
     )
-    return asyncio.run(run(parser.parse_args().catalog))
+    parser.add_argument(
+        "--sizes",
+        action="store_true",
+        help="also download station_information and station_status of every"
+        " station-based system and check them against the feed size cap and"
+        " the integration's JSON parsing",
+    )
+    args = parser.parse_args()
+    return asyncio.run(run(args.catalog, args.sizes))
 
 
 if __name__ == "__main__":

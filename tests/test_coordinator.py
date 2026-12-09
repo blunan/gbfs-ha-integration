@@ -544,7 +544,7 @@ async def test_coordinator_respects_larger_ttl(
 
 
 async def test_feeds_served_as_text_plain(
-    hass: HomeAssistant, aioclient_mock, config_entry, enforce_json_content_type
+    hass: HomeAssistant, aioclient_mock, config_entry
 ) -> None:
     """Some feeds serve JSON as text/plain: every feed still parses."""
     mock_v2_feeds(

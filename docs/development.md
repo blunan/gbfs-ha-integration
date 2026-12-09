@@ -51,20 +51,21 @@ scripts/setup
 | `scripts/develop` | Starts Home Assistant in debug mode with the local integration loaded |
 | `scripts/lint` | Formats and lints code using Ruff (`ruff check . --fix && ruff format .`) |
 | `scripts/test` | Runs the test suite via pytest, passing through any arguments (e.g., `scripts/test -k ttl`) |
-| `scripts/audit-feeds` | Runs the URL check and internal-address guard against every system in MobilityData's catalog (needs the network; not run in CI) |
+| `scripts/audit-feeds` | Runs the URL check and internal-address guard against every system in MobilityData's catalog; `--sizes` also checks feed body sizes (needs the network; not run in CI) |
 
 ## Auditing feeds against the catalog { #audit-feeds }
 
 `scripts/audit-feeds` fetches the `gbfs.json` of every system in MobilityData's catalog (`systems.csv`) and runs the integration's own feed resolution and guard on it:
 
 ```sh
-scripts/audit-feeds [--catalog PATH_OR_URL]
+scripts/audit-feeds [--catalog PATH_OR_URL] [--sizes]
 ```
 
 - **Catalog:** defaults to `https://raw.githubusercontent.com/MobilityData/gbfs/master/systems.csv`.
 - **Checks:** runs the config flow's URL check on each catalog URL (a URL it would reject counts as rejected), then the feed resolution and guard on each fetched `gbfs.json`.
+- **Sizes (`--sizes`):** also fetches each station-based system's `station_information.json` and `station_status.json`, parses each with the integration's own code and prints the largest bodies against the 32 MiB cap (`MAX_FEED_BYTES`). A body over the cap, or one the integration rejects as invalid JSON or as not a JSON object (a body that fails to decode included), counts as a failure. An HTTP 200 with an empty body is an operator fault: it's listed separately and doesn't count, like an HTTP error. For information, it also reports bodies that a parser that differs (orjson, Home Assistant's default) would treat differently, for example integers beyond 64 bits. It adds about two requests per station-based system. Without the flag, the script runs as described here.
 - **Output:** lists every system the checks would reject, every optional feed they would drop, and the count of systems not fetched, by reason.
-- **Exit status:** 1 if any system is listed, 0 otherwise. Systems it can't reach are reported but don't change the status.
+- **Exit status:** 1 if any system is listed or, with `--sizes`, any body fails (not an empty body or an HTTP error), 0 otherwise. Systems it can't reach are reported but don't change the status.
 - **Requirements:** the network and the dev environment; run `scripts/setup` first, for example in the dev container.
 - **Load:** it limits connections per host (at most 4) and backs off on HTTP 429. It still loads operators' servers, so CI doesn't run it.
 

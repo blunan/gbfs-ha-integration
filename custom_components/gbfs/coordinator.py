@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import codecs
 from collections.abc import Iterable
+import contextlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 import ipaddress
+import json
 import logging
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -26,6 +29,8 @@ from .const import (
     FEED_STATION_INFORMATION,
     FEED_STATION_STATUS,
     FEED_VEHICLE_TYPES,
+    MAX_FEED_BYTES,
+    MAX_FEED_MIB,
     MAX_SCAN_INTERVAL,
     USED_FEEDS,
     CannotConnect,
@@ -36,6 +41,7 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
+READ_CHUNK_BYTES = 64 * 1024
 
 # Vehicle types (GBFS 2.1+) categorized as e-bikes
 EBIKE_FORM_FACTORS = frozenset({"bicycle", "cargo_bicycle"})
@@ -175,19 +181,115 @@ def _error_reason(err: Exception) -> str:
     return type(err).__name__
 
 
+# Declared charsets that are honored. Any other (punycode, idna, unicode_escape
+# and similar decoders are quadratic) falls back to UTF-8: a feed could otherwise
+# stall the event loop with one header. These are the names codecs.lookup returns.
+TEXT_CODECS = frozenset(
+    {
+        "utf-8",
+        "utf-8-sig",
+        "utf-16",
+        "utf-16-le",
+        "utf-16-be",
+        "utf-32",
+        "utf-32-le",
+        "utf-32-be",
+        "ascii",
+        *(f"iso8859-{n}" for n in (*range(1, 12), *range(13, 17))),
+        *(f"cp{n}" for n in range(1250, 1259)),
+        "koi8-r",
+        "koi8-u",
+        "shift_jis",
+        "cp932",
+        "euc_jp",
+        "iso2022_jp",
+        "gb2312",
+        "gbk",
+        "gb18030",
+        "big5",
+        "euc_kr",
+        "cp949",
+        "cp874",
+        "tis-620",
+        "big5hkscs",
+        "cp866",
+        "shift_jis_2004",
+        "euc_jis_2004",
+    }
+)
+
+
+def _decode_body(body: bytes | bytearray, charset: str | None) -> str:
+    """Decode a feed body to text, following aiohttp's ClientResponse.json().
+
+    Whitespace is stripped, so an empty or blank body gives "". The text is read
+    in the declared charset if it is in TEXT_CODECS, or in UTF-8 otherwise. A BOM
+    stays in the text.
+    """
+    stripped = body.strip()
+    encoding = "utf-8"
+    if charset:
+        with contextlib.suppress(LookupError, ValueError, TypeError):
+            name = codecs.lookup(charset).name
+            if name in TEXT_CODECS:
+                encoding = name
+    return stripped.decode(encoding)
+
+
+def _parse_text(text: str) -> Any:
+    """Parse JSON text; empty text gives None.
+
+    Deliberately the stdlib parser, not Home Assistant's orjson default: it
+    accepts what feeds publish (NaN, Infinity, integers beyond 64 bits), where
+    orjson would turn the feed into InvalidFeed, and it needs less memory and
+    time than orjson on adversarial data. Raises ValueError, or RecursionError
+    for data nested too deep.
+    """
+    return json.loads(text) if text else None
+
+
+def _too_large(url: str) -> InvalidFeed:
+    return InvalidFeed(f"{sanitize_url(url)} is larger than {MAX_FEED_MIB} MiB")
+
+
+def _declared_length(resp: aiohttp.ClientResponse) -> int | None:
+    """The Content-Length header as a number, or None if missing or unparsable."""
+    try:
+        return int(resp.headers.get("Content-Length", ""))
+    except ValueError:
+        return None
+
+
 async def async_fetch_json(session: aiohttp.ClientSession, url: str) -> dict[str, Any]:
-    """Download and parse JSON from a feed URL."""
+    """Download and parse JSON from a feed URL.
+
+    Reads at most MAX_FEED_BYTES. The body is parsed whatever its content type,
+    because some feeds return JSON as text/plain.
+    """
     try:
         async with session.get(url, timeout=REQUEST_TIMEOUT) as resp:
             resp.raise_for_status()
-            # Set content_type=None because some feeds return JSON as text/plain
-            data = await resp.json(content_type=None)
+            # The size on the wire, so only an early reject: the body can be
+            # compressed, and the header can be missing or wrong
+            if (declared := _declared_length(resp)) and declared > MAX_FEED_BYTES:
+                raise _too_large(url)
+            # aiohttp decompresses before this stream, so it bounds a gzip bomb too
+            body = bytearray()
+            async for chunk in resp.content.iter_chunked(READ_CHUNK_BYTES):
+                body += chunk
+                if len(body) > MAX_FEED_BYTES:
+                    raise _too_large(url)
+            charset = resp.charset
+        text = _decode_body(body, charset)
+        # Free the raw bytes before the parser builds its own copy of the data
+        del body
+        data = _parse_text(text)
     # The errors chained to these ones carry the raw URL, so they aren't chained
     except (aiohttp.ClientError, TimeoutError) as err:
         raise CannotConnect(
             f"Error querying {sanitize_url(url)}: {_error_reason(err)}"
         ) from None
-    except ValueError:
+    except ValueError, RecursionError:
         raise InvalidFeed(f"Invalid JSON in {sanitize_url(url)}") from None
     if not isinstance(data, dict):
         raise InvalidFeed(f"Unexpected response in {sanitize_url(url)}")

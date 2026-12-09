@@ -79,8 +79,12 @@ Periodic Polling (Every 60s, or feed TTL up to 5 min)
 `async_fetch_json(session, url)` handles HTTP requests using Home Assistant's shared aiohttp client session:
 
 - Configured with a 30-second timeout.
-- Sets `content_type=None` when parsing JSON, accommodating operators that return JSON payloads with `text/plain` headers.
-- Network and HTTP errors raise `CannotConnect`; malformed or unexpected JSON raises `InvalidFeed`. Both inherit from `GbfsError`.
+- Parses the body with Python's standard `json` module instead of Home Assistant's default parser (orjson). On adversarial input it's much cheaper (a 32 MiB body of empty objects measured 850 MB and 2 s, against 1,208 MB and 10 s), and no feed in the MobilityData catalog parses differently. A feed containing `NaN`, `Infinity` or integers beyond 64 bits therefore loads; before, `NaN` made the feed invalid and large integers were rounded.
+- Ignores the content type when parsing JSON, accommodating operators that return JSON payloads with `text/plain` headers.
+- Honors the response's charset only if it's a known text charset (the UTF family, ASCII, Latin-1 and ISO-8859, Windows code pages 874 and 1250-1258, KOI8, Thai TIS-620, DOS 866 and the common Chinese, Japanese and Korean encodings). Anything else falls back to UTF-8, because some decoders, such as punycode, take quadratic time and a feed could stall Home Assistant.
+- Treats JSON nested too deeply as an invalid feed, not a crash.
+- Caps every response at 32 MiB of decompressed bytes (`MAX_FEED_BYTES`, from `MAX_FEED_MIB`). A `Content-Length` over the cap is rejected without reading the body; otherwise the body is read in chunks and rejected once it passes the cap. Without a cap, a broken or hostile feed could exhaust Home Assistant's memory. The largest known feed is about 8.4 MB (HELLO CYCLING's `station_information.json`), so the cap leaves about four times that. The cap limits downloaded (decompressed) bytes, not memory after parsing: a body built to be expensive can still take several hundred MB while it's parsed. Real feeds parse to a small multiple of their size.
+- Network and HTTP errors raise `CannotConnect`; malformed or unexpected JSON, or an oversized response, raises `InvalidFeed` (the message names the redacted URL). Both inherit from `GbfsError`.
 
 ## Multi-version data normalization
 

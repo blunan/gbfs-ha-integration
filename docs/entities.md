@@ -75,7 +75,7 @@ All count sensors and the occupancy sensor use `state_class: measurement`. Home 
 | **Numeric or On/Off** | Feed update succeeded and included status for the station. |
 | **Unknown** | Station is present in update, but the field is omitted, has an invalid value, or cannot be computed (e.g., occupancy with 0 total capacity). Other sensors and stations keep updating. |
 | **Unavailable** *(single station)* | Station is omitted from the operator's latest `station_status.json` (e.g., undergoing station maintenance or temporary closure). |
-| **Unavailable** *(all stations)* | Polling request failed (network timeout, HTTP error, invalid JSON, or a wrong feed structure). An invalid value inside a station record doesn't fail the poll; it only makes that sensor `unknown`. Entities restore automatically on the next successful update. |
+| **Unavailable** *(all stations)* | Polling request failed (network timeout, HTTP error, invalid JSON, a response larger than 32 MiB, or a wrong feed structure). An invalid value inside a station record doesn't fail the poll; it only makes that sensor `unknown`. Entities restore automatically on the next successful update. |
 
 ## Polling interval and data freshness
 
