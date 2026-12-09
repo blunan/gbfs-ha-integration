@@ -84,6 +84,7 @@ scripts/test tests/test_sensor.py    # One test module
 scripts/test -k options              # Tests matching an expression
 scripts/develop                      # Run local Home Assistant with this integration
 scripts/audit-feeds                  # Check the guard against every system in MobilityData's catalog (network; not in CI)
+scripts/audit-feeds --sizes          # Also fetch and parse station feeds; report the largest against the 32 MiB cap; an over-cap body, or one that isn't a valid JSON object, fails (about 2 extra requests per system)
 ```
 
 Use the helper scripts rather than inventing alternate commands. Check `scripts/*`, `requirements.txt`, and workflow files if a command changes.
@@ -109,9 +110,9 @@ Keep setup, unload, reload, platform forwarding, and device-registry cleanup con
 - `station_information` and `station_status` are required for this station-based integration. Reject unsupported/incomplete feeds with the integration's established exception types.
 - Only the feeds the integration requests (`USED_FEEDS`) are read from `gbfs.json`; the rest are ignored. Their URLs must be absolute `http(s)` URLs with a host. When the discovery host is public, reject internal sub-feed hosts (required feed: `InvalidFeed`; optional feed: skip with a warning). URLs in messages, logs and diagnostics go through `sanitize_url`. Run `scripts/audit-feeds` after changing either rule.
 - Use Home Assistant's shared `aiohttp` client session; do not create an independent session for routine requests.
-- Preserve the existing request timeout and JSON parsing behavior, including feeds that return JSON with a non-JSON content-type header.
+- Preserve the existing request timeout and decoding behavior: the content type is ignored (feeds that return JSON with a non-JSON content-type header work), and a declared charset is honored only if its `codecs.lookup(...).name` is in `TEXT_CODECS`; anything else is read as UTF-8. Don't loosen this: decoders such as punycode, idna and unicode_escape take quadratic time or misread data, so a feed could stall the event loop. Parse with the standard `json` module, not Home Assistant's default orjson: it's much cheaper on adversarial input (a 32 MiB body of empty objects: 850 MB and 2 s, against 1,208 MB and 10 s) and no catalog feed parses differently. Keep it unless you measure again. It accepts `NaN`, `Infinity` and integers beyond 64 bits. Every response is capped at 32 MiB of decompressed bytes (`MAX_FEED_BYTES`): reject a larger `Content-Length` unread, and stop reading chunks once the cap is passed. An oversized response is `InvalidFeed`.
 - Map connection/HTTP failures and malformed or structurally invalid feed data to the existing `GbfsError` hierarchy. Avoid leaking raw implementation exceptions into config-flow or coordinator UX.
-- Never make real network requests in unit tests; mock requests using `aioclient_mock`.
+- Never make requests to the outside network in unit tests; mock requests using `aioclient_mock`.
 
 ### Version normalization
 
@@ -182,7 +183,7 @@ For new numeric measurements, choose Home Assistant device class, unit, and `sta
 ## Testing
 
 - Tests use pytest and `pytest-homeassistant`.
-- HTTP interactions must be mocked with the repository's `aioclient_mock` fixtures.
+- HTTP interactions must be mocked with the repository's `aioclient_mock` fixtures. The exception: when the mock can't reproduce the behavior under test (streaming, compression, a `Content-Length` sent before the body), a test may run a local `aiohttp_server` on loopback with `socket_enabled`.
 - Reuse the existing GBFS 1.x/2.x and GBFS 3.0 fixture patterns (`mock_feeds`, `mock_feeds_v3`, and `config_entry`) where applicable.
 - Add regression tests for bug fixes; do not rely only on manual Home Assistant testing.
 - Cover version-specific parsing, missing/optional fields, malformed data, timestamps, language selection, TTL behavior, coordinator failures, and entity availability when relevant.

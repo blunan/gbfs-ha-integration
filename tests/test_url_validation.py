@@ -46,13 +46,18 @@ from .conftest import (
     GBFS_URL,
     GBFS_URL_V3,
     ORIGIN,
+    SMALL_FEED_CAP,
     FeedError,
     FeedOverride,
     FeedText,
+    json_body,
     load_json_fixture,
     mock_v2_feeds,
     mock_v3_feeds,
 )
+
+# Every fixture is under the lowered cap; the "too_large" failure mode is over it
+pytestmark = pytest.mark.usefixtures("small_feed_cap")
 
 PASSWORD = "pa55word"
 SECRET = "t0psecret"
@@ -1126,6 +1131,7 @@ def _failure(mode: str, url: str) -> FeedOverride:
         ),
         "invalid_json": FeedText("{not json", "application/json"),
         "wrong_structure": FeedText("[]", "application/json"),
+        "too_large": FeedText(json_body(SMALL_FEED_CAP + 1), "application/json"),
     }[mode]
 
 
@@ -1139,6 +1145,7 @@ FAILURE_MODES = [
     "connection_timeout",
     "invalid_json",
     "wrong_structure",
+    "too_large",
 ]
 
 

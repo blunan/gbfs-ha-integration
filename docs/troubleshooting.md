@@ -48,7 +48,7 @@ When enabled, logs record network response times (`Finished fetching gbfs data i
 |---|---|---|
 | **Enter a full URL that starts with http:// or https://** | The text isn't a full URL with an `http://` or `https://` scheme and a host. Nothing is fetched. | Paste the complete `gbfs.json` URL, including the scheme. |
 | **Failed to connect to the feed** | The server timed out (30 s limit) or returned an HTTP error (404, 500, 503). | Open the feed URL in a browser. Verify Home Assistant has internet access. If the operator's server is down, retry later. |
-| **The URL does not point to a valid GBFS feed** | URL returned non-JSON data, is missing `station_information` or `station_status`, has zero stations, lists a `station_information` or `station_status` URL that isn't an absolute `http://` or `https://` URL with a host, or, when the discovery URL is public, lists `station_information` or `station_status` on an internal address (such as `localhost`, a private IP or a single-label name). | Ensure you entered the root `gbfs.json` URL (not a sub-feed like `station_status.json`). Verify the system has physical docking stations. If the feed lists internal addresses, report it to the operator. |
+| **The URL does not point to a valid GBFS feed** | URL returned non-JSON data or a response larger than 32 MiB, is missing `station_information` or `station_status`, has zero stations, lists a `station_information` or `station_status` URL that isn't an absolute `http://` or `https://` URL with a host, or, when the discovery URL is public, lists `station_information` or `station_status` on an internal address (such as `localhost`, a private IP or a single-label name). | Ensure you entered the root `gbfs.json` URL (not a sub-feed like `station_status.json`). Verify the system has physical docking stations. If the feed lists internal addresses, report it to the operator. |
 | **Unexpected error, check the Home Assistant logs** | An error the integration doesn't handle occurred during setup. The log records it with its traceback. | Open **Settings** > **System** > **Logs**, find the `gbfs` error and include it in a bug report. |
 | **This GBFS feed is already configured** | A config entry for this feed already exists. | Use **Configure** on the existing entry to select additional stations. |
 
@@ -58,7 +58,7 @@ If the initial connection to `gbfs.json` or `station_information.json` fails dur
 
 ## All entities are unavailable
 
-Occurs when recent polling requests fail (server outage, network interruption, HTTP errors, invalid JSON, or a wrong feed structure). An invalid value inside a station record doesn't cause this; it only makes that sensor `unknown`:
+Occurs when recent polling requests fail (server outage, network interruption, HTTP errors, invalid JSON, a response larger than 32 MiB, or a wrong feed structure). An invalid value inside a station record doesn't cause this; it only makes that sensor `unknown`:
 
 - The integration continues polling at the normal interval and restores entities automatically once the feed responds.
 - Check debug logs for `Error fetching gbfs data`. When connection recovers, the log records `Fetching gbfs data recovered`.

@@ -11,6 +11,11 @@ DEFAULT_SCAN_INTERVAL = 60
 # GBFS says station_status should never be over 5 minutes old, so a longer (or bad) ttl is capped here
 MAX_SCAN_INTERVAL = 300
 
+# Feeds are untrusted: a broken or hostile one must not exhaust Home Assistant's
+# memory. The largest real feeds are about 8 MB, so this leaves a wide margin.
+MAX_FEED_MIB = 32
+MAX_FEED_BYTES = MAX_FEED_MIB * 1024 * 1024
+
 FEED_STATION_INFORMATION = "station_information"
 FEED_STATION_STATUS = "station_status"
 FEED_SYSTEM_INFORMATION = "system_information"

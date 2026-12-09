@@ -5,21 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
-import re
 from typing import Any
-from unittest.mock import Mock
 
-import aiohttp
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
-from pytest_homeassistant.test_util.aiohttp import AiohttpClientMockResponse
 
 from custom_components.gbfs.const import CONF_STATIONS, CONF_URL, DOMAIN
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
-
-# Matches what aiohttp accepts for json(): application/json and +json types
-JSON_CONTENT_TYPE = re.compile(r"^application/(?:[\w.+-]+?\+)?json")
 
 # The fixture feeds publish absolute URLs on this origin.
 ORIGIN = "https://gbfs.example.com"
@@ -34,6 +27,9 @@ GBFS_URL = f"{ORIGIN}{DISCOVERY_PATH}"
 
 GBFS_URL_V3 = f"{ORIGIN}{DISCOVERY_PATH_V3}"
 FEED_BASE_V3 = f"{ORIGIN}{FEED_PATH_V3}"
+
+# The feed size cap the tests run with: far below 32 MiB, but above every fixture
+SMALL_FEED_CAP = 4096
 
 # "gbfs" is the discovery document; the rest are the feeds it lists.
 FEEDS_V2 = ("gbfs", "system_information", "station_information", "station_status")
@@ -137,6 +133,12 @@ INVALID_FEEDS = [
 ]
 
 
+def json_body(size: int) -> str:
+    """A JSON object that is exactly size bytes long, in ASCII."""
+    frame = '{"pad":""}'
+    return f'{{"pad":"{"x" * (size - len(frame))}"}}'
+
+
 def load_json_fixture(name: str) -> dict[str, Any]:
     """Load a JSON fixture from tests/fixtures."""
     return json.loads((FIXTURES_DIR / name).read_text())
@@ -234,37 +236,13 @@ def mock_v3_feeds(
     )
 
 
-@pytest.fixture(autouse=True)
-def enforce_json_content_type(monkeypatch) -> None:
-    """Make mocked responses check json(content_type=...) like aiohttp does.
-
-    The stock mock ignores the argument, so it can't tell a client that
-    accepts any content type from one that insists on application/json. Any
-    falsy content_type disables the check. A response without a Content-Type
-    header counts as JSON, since json= mocks set none.
-    """
-    original = AiohttpClientMockResponse.json
-
-    async def strict_json(
-        self, encoding=None, content_type="application/json", **kwargs
-    ) -> Any:
-        actual = (self.content_type or "application/json").split(";")[0].strip().lower()
-        if content_type:
-            expected = content_type.lower()
-            if expected == "application/json":
-                # Also application/problem+json and the like
-                matches = JSON_CONTENT_TYPE.match(actual)
-            else:
-                matches = expected in actual
-            if not matches:
-                raise aiohttp.ContentTypeError(
-                    Mock(real_url=self.url),
-                    (),
-                    message=f"Attempt to decode JSON with unexpected mimetype: {actual}",
-                )
-        return await original(self, encoding=encoding, **kwargs)
-
-    monkeypatch.setattr(AiohttpClientMockResponse, "json", strict_json)
+@pytest.fixture
+def small_feed_cap(monkeypatch) -> int:
+    """Lower the feed size cap to SMALL_FEED_CAP instead of building 32 MiB bodies."""
+    monkeypatch.setattr(
+        "custom_components.gbfs.coordinator.MAX_FEED_BYTES", SMALL_FEED_CAP
+    )
+    return SMALL_FEED_CAP
 
 
 @pytest.fixture
