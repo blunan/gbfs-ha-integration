@@ -398,14 +398,14 @@ def resolve_feeds(
     guard = discovery_host is None or not _is_internal_host(discovery_host)
     usable: dict[str, str] = {}
     for name, url in feeds.items():
-        required = name in (FEED_STATION_INFORMATION, FEED_STATION_STATUS)
+        is_required = name in (FEED_STATION_INFORMATION, FEED_STATION_STATUS)
         shown = sanitize_url(url)
         if (host := feed_host(url)) is None:
-            if required:
+            if is_required:
                 raise InvalidFeed(f"The URL of {name} is not usable: {shown}")
             _LOGGER.debug("Skipping feed %s: unusable URL %s", name, shown)
         elif guard and _is_internal_host(host):
-            if required:
+            if is_required:
                 raise InvalidFeed(
                     f"The URL of {name} is on an internal address: {shown}"
                 )
@@ -652,9 +652,12 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
         """
         info = self.station_info.get(station_id, {})
         lat, lon = info.get("lat"), info.get("lon")
-        if any(
-            isinstance(value, bool) or not isinstance(value, (int, float))
-            for value in (lat, lon)
+        # Spelled out per value: any() over both doesn't narrow their types
+        if (
+            isinstance(lat, bool)
+            or not isinstance(lat, (int, float))
+            or isinstance(lon, bool)
+            or not isinstance(lon, (int, float))
         ):
             return None
         if -90 <= lat <= 90 and -180 <= lon <= 180:

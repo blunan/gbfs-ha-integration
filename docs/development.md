@@ -23,15 +23,15 @@ Requirements: [Docker](https://www.docker.com/) and VS Code with the [Dev Contai
 
 ### Throwaway container
 
-With Docker but without the dev container, run the linters and tests in the dev container's image. The checkout is mounted read-only and copied inside, so nothing on your machine changes:
+With Docker but without the dev container, run the linters, type check and tests in the dev container's image. The checkout is mounted read-only and copied inside, so nothing on your machine changes:
 
 ```sh
 docker run --rm -v "$PWD:/src:ro" -w /work mcr.microsoft.com/devcontainers/python:3.14-trixie sh -c '
   tar -C /src --exclude=.git --exclude=.venv --exclude=.venv-docs -cf - . | tar -xf - &&
-  scripts/setup && ruff check . && ruff format --check . && scripts/test'
+  scripts/setup && ruff check . && ruff format --check . && mypy && scripts/test'
 ```
 
-`ruff check` and `ruff format --check` only report problems; `scripts/lint` fixes them in the dev container.
+`ruff check` and `ruff format --check` only report problems; `scripts/lint` fixes them in the dev container. `mypy` has no fixer: fix the types in source.
 
 ### Local toolchain
 
@@ -49,7 +49,7 @@ scripts/setup
 |---|---|
 | `scripts/setup` | Installs development and test dependencies from `requirements.txt`, only releases at least 14 days old (needs pip 26.1 or later) |
 | `scripts/develop` | Starts Home Assistant in debug mode with the local integration loaded |
-| `scripts/lint` | Formats and lints code using Ruff (`ruff check . --fix && ruff format .`) |
+| `scripts/lint` | Formats and lints code using Ruff (`ruff check . --fix && ruff format .`), then runs the `mypy` strict type check |
 | `scripts/test` | Runs the test suite via pytest, passing through any arguments (e.g., `scripts/test -k ttl`) |
 | `scripts/audit-feeds` | Runs the URL check and internal-address guard against every system in MobilityData's catalog; `--sizes` also checks feed body sizes (needs the network; not run in CI) |
 
@@ -105,7 +105,7 @@ To reload code edits, restart `scripts/develop` (Ctrl+C and re-run). To reset th
 |-- CHANGELOG.md                   What changed in each version, kept by release-please
 |-- hacs.json                      HACS and Marketplace metadata
 |-- mkdocs.yml                     Documentation site configuration
-|-- pyproject.toml                 Tool settings (Ruff, pytest)
+|-- pyproject.toml                 Tool settings (Ruff, mypy, pytest)
 |-- release-please-config.json     Release settings: changelog sections and version files
 |-- renovate.json                  Automated dependency update policy
 `-- requirements.txt               Development dependencies
@@ -113,10 +113,11 @@ To reload code edits, restart `scripts/develop` (Ctrl+C and re-run). To reset th
 
 ## Code style and formatting
 
-Code style is enforced via Ruff and configured in `pyproject.toml`:
+Code style is enforced via Ruff and types via mypy; both are configured in `pyproject.toml`:
 
 - **Rule sets:** Pyflakes (`F`), pycodestyle (`E`, `W`), isort (`I`), flake8-bugbear (`B`), flake8-simplify (`SIM`), and pyupgrade (`UP`) targeting Python 3.14.
 - **Formatting:** Handled automatically by `ruff format`.
+- **Types:** `mypy --strict` checks `custom_components/gbfs`. Run `mypy` on its own or as part of `scripts/lint`. It has no fixer, so fix the types in source. Don't add blanket ignores; use a per-line `# type: ignore[code]` only with a comment saying why no real fix exists. mypy rejects an ignore without a code.
 - **Indentation:** 4 spaces for Python; 2 spaces for JSON, YAML, and TOML; LF line endings.
 - **Commits:** Use [Conventional Commits](https://www.conventionalcommits.org/), such as `fix:`, `docs:`, or `chore(deps):`. A pull request's title decides the next version; see the [release process](#release-process).
 
@@ -203,7 +204,7 @@ GitHub Actions runs these workflows:
 
 | Workflow | Trigger | Description |
 |---|---|---|
-| **Test** (`test.yml`) | Pull requests, pushes to `main`, manual runs | Runs Ruff linter, formatting checks, and full pytest suite on Python 3.14. Installs only releases at least 14 days old. |
+| **Test** (`test.yml`) | Pull requests, pushes to `main`, manual runs | Runs the Ruff linter, formatting checks, the `mypy` strict type check, and the full pytest suite on Python 3.14. Installs only releases at least 14 days old. |
 | **Validate** (`validate.yml`) | Pull requests, pushes to `main`, daily schedule, manual runs | Runs Home Assistant `hassfest` validation and HACS repository checks. |
 | **Docs** (`docs.yml`) | Pull requests, pushes to `main` that change the docs site, manual runs | Runs `mkdocs build --strict`. Runs on `main` also deploy the site to GitHub Pages. |
 | **Release** (`release.yml`) | Pushes to `main` | Runs release-please, which keeps the release pull request up to date and, once it's merged, tags the version and publishes the GitHub release. |
@@ -221,6 +222,7 @@ GitHub Actions runs these workflows:
     - Change the image in the lock command in `docs/requirements.in` to the new version, then re-lock `docs/requirements.txt` with it; see [Updating documentation dependencies](#updating-documentation-dependencies).
     - Update the Python version on this page and in `AGENTS.md`.
     - Raise `homeassistant` in `hacs.json` and the minimum Home Assistant version the docs state to the first Home Assistant release that requires the new Python. The docs state it in the badge and install heading of `README.md`, `docs/index.md` and `docs/installation.md`.
+    - Once the minimum Home Assistant version is 2026.9 or later, replace the `voluptuous`/`probatio` split in `config_flow.py` with `import probatio as vol`.
 - All dependency pull requests require manual review and passing CI before merging.
 - Updates are titled `chore(deps):` and release nothing: the integration has no runtime dependencies, so they only change development tooling.
 

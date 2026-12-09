@@ -11,6 +11,7 @@ venv/
 # Tooling
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
 .coverage
 
 # The docs site's build output and its Python environment (docs/development.md)

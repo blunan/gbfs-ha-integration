@@ -17,3 +17,9 @@ ignore = ["E501"]
 force-sort-within-sections = true
 known-first-party = ["homeassistant"]
 combine-as-imports = true
+
+[tool.mypy]
+strict = true
+files = ["custom_components/gbfs"]
+# Every ignore must name the error it silences
+enable_error_code = ["ignore-without-code"]
