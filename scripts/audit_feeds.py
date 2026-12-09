@@ -250,7 +250,7 @@ def check_body(feed: str, url: str, body: bytes, charset: str | None) -> Body:
         result.empty = True
     elif not isinstance(data, dict):
         result.parse_error = "not a JSON object"
-    if text:
+    if text and not text.isspace():
         other, orjson_error, result.orjson_seconds = _parse_seconds(json_loads, text)
         if bool(error) != bool(orjson_error):
             result.disagreement = (

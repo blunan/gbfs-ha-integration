@@ -12,7 +12,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .conftest import DISCOVERY_PATH, load_json_fixture, mock_v2_feeds
+from .conftest import (
+    DISCOVERY_PATH,
+    load_json_fixture,
+    mock_v2_feeds,
+    mock_v3_feeds,
+)
 
 # A second, independent system
 OTHER_ORIGIN = "https://other.example.com"
@@ -211,6 +216,56 @@ async def test_ebikes_sensor_created_when_feed_publishes_it(
     # conditional sensors are not created
     assert hass.states.get("sensor.station_alpha_bikes_disabled") is None
     assert hass.states.get("sensor.station_alpha_docks_disabled") is None
+
+
+@pytest.mark.parametrize(
+    ("valid", "created", "alpha", "beta"),
+    [
+        pytest.param(None, False, None, None, id="all_invalid"),
+        # An unselected station is enough: the whole feed decides
+        pytest.param(
+            ("3", [{"vehicle_type_id": "ebike", "count": 2}]),
+            True,
+            "unknown",
+            "unknown",
+            id="unselected_valid",
+        ),
+        # No e-bike entry at all counts as a valid 0
+        pytest.param(("2", []), True, "unknown", "0", id="breakdown_without_ebikes"),
+    ],
+)
+async def test_ebikes_sensor_needs_one_valid_value_in_the_feed(
+    hass: HomeAssistant,
+    aioclient_mock,
+    config_entry_v3,
+    valid: tuple[str, list] | None,
+    created: bool,
+    alpha: str | None,
+    beta: str | None,
+) -> None:
+    """The e-bike sensor exists only if some station gives a valid e-bike value.
+
+    A station that lists an e-bike type with an invalid count is unknown, not 0.
+    """
+    status = load_json_fixture("station_status_v3.json")
+    for station in status["data"]["stations"]:
+        station["vehicle_types_available"] = [
+            {"vehicle_type_id": "ebike", "count": "bad"}
+        ]
+        if valid and station["station_id"] == valid[0]:
+            station["vehicle_types_available"] = valid[1]
+    mock_v3_feeds(aioclient_mock, overrides={"station_status": status})
+
+    await _setup(hass, config_entry_v3)
+
+    alpha_state = hass.states.get("sensor.station_alpha_e_bikes_available")
+    beta_state = hass.states.get("sensor.station_beta_e_bikes_available")
+    if not created:
+        assert alpha_state is None
+        assert beta_state is None
+    else:
+        assert alpha_state.state == alpha
+        assert beta_state.state == beta
 
 
 async def test_device_identifiers_scoped_per_entry(

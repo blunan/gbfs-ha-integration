@@ -221,24 +221,27 @@ TEXT_CODECS = frozenset(
 
 
 def _decode_body(body: bytes | bytearray, charset: str | None) -> str:
-    """Decode a feed body to text, following aiohttp's ClientResponse.json().
+    """Decode a feed body to text in the declared charset, or in UTF-8.
 
-    Whitespace is stripped, so an empty or blank body gives "". The text is read
-    in the declared charset if it is in TEXT_CODECS, or in UTF-8 otherwise. A BOM
-    stays in the text.
+    The charset counts only if it is in TEXT_CODECS. A BOM stays in the text.
+    The bytes aren't stripped first, since a stray byte would break a UTF-16 or
+    UTF-32 code unit, and the copy would add a third buffer to the peak.
     """
-    stripped = body.strip()
     encoding = "utf-8"
     if charset:
         with contextlib.suppress(LookupError, ValueError, TypeError):
             name = codecs.lookup(charset).name
             if name in TEXT_CODECS:
                 encoding = name
-    return stripped.decode(encoding)
+    return body.decode(encoding)
 
 
 def _parse_text(text: str) -> Any:
-    """Parse JSON text; empty text gives None.
+    """Parse JSON text; empty or blank text gives None.
+
+    json.loads skips JSON whitespace (space, tab, LF, CR) at both ends itself, so
+    the text isn't stripped, which would copy up to 32 MiB. Other whitespace, such
+    as a form feed, is invalid JSON.
 
     Deliberately the stdlib parser, not Home Assistant's orjson default: it
     accepts what feeds publish (NaN, Infinity, integers beyond 64 bits), where
@@ -246,7 +249,7 @@ def _parse_text(text: str) -> Any:
     time than orjson on adversarial data. Raises ValueError, or RecursionError
     for data nested too deep.
     """
-    return json.loads(text) if text else None
+    return None if not text or text.isspace() else json.loads(text)
 
 
 def _too_large(url: str) -> InvalidFeed:
@@ -282,9 +285,10 @@ async def async_fetch_json(session: aiohttp.ClientSession, url: str) -> dict[str
                     raise _too_large(url)
             charset = resp.charset
         text = _decode_body(body, charset)
-        # Free the raw bytes before the parser builds its own copy of the data
+        # Free each buffer before the next step builds its own copy of the data
         del body
         data = _parse_text(text)
+        del text
     # The errors chained to these ones carry the raw URL, so they aren't chained
     except (aiohttp.ClientError, TimeoutError) as err:
         raise CannotConnect(
@@ -533,19 +537,27 @@ def ebike_type_ids(vehicle_types: dict[str, Any]) -> set[str]:
 
 
 def _ebikes_available(record: dict[str, Any], ebike_types: set[str]) -> int | None:
-    """Extract available e-bikes from a valid direct count or the type breakdown."""
+    """Extract available e-bikes from a valid direct count or the type breakdown.
+
+    The breakdown sums the entries of the e-bike types. One invalid count, or a
+    total above MAX_COUNT, gives None, since a partial sum would undercount. A
+    breakdown with no e-bike entry gives 0.
+    """
     if (direct := _count(record.get("num_ebikes_available"))) is not None:
         return direct
     counts = record.get("vehicle_types_available")
     if not ebike_types or not isinstance(counts, list):
         return None
-    return sum(
-        count
-        for item in counts
-        if isinstance(item, dict)
-        and _vehicle_type_key(item.get("vehicle_type_id")) in ebike_types
-        and (count := _count(item.get("count"))) is not None
-    )
+    total = 0
+    for item in counts:
+        if (
+            isinstance(item, dict)
+            and _vehicle_type_key(item.get("vehicle_type_id")) in ebike_types
+        ):
+            if (count := _count(item.get("count"))) is None:
+                return None
+            total += count
+    return _count(total)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
