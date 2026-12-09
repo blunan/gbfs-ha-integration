@@ -15,7 +15,7 @@ A bike-share feed is compatible if it provides:
 3. At least one physical docking station defined in `station_information.json`.
 
 Optional feeds:
-- `system_information.json`: Used to title the integration entry. If omitted, the hostname is used.
+- `system_information.json`: Used to title the integration entry. If it's omitted or unusable, or has no non-blank name, the hostname is used.
 - `vehicle_types.json`: Used to identify e-bike vehicle types (GBFS 2.1+).
 
 ## GBFS versions

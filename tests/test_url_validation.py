@@ -50,6 +50,7 @@ from .conftest import (
     FeedError,
     FeedOverride,
     FeedText,
+    finish_user_flow,
     json_body,
     load_json_fixture,
     mock_v2_feeds,
@@ -737,11 +738,7 @@ async def test_user_step_invalid_url(hass: HomeAssistant, mock_feeds, url: str) 
     assert mock_feeds.call_count == 0
 
     # The same flow goes on with a valid URL
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_URL: GBFS_URL}
-    )
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "stations"
+    await finish_user_flow(hass, mock_feeds, result)
     assert mock_feeds.call_count > 0
 
 
@@ -919,10 +916,7 @@ async def test_user_step_recovers_after_unexpected_error(
         result = await _start_flow(hass, GBFS_URL)
     assert result["errors"] == {"base": "unknown"}
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_URL: GBFS_URL}
-    )
-    assert result["step_id"] == "stations"
+    await finish_user_flow(hass, mock_feeds, result)
 
 
 # --- Unusable sub-feed URLs through the flows and setup ---
@@ -939,6 +933,8 @@ async def test_unusable_required_url_config_flow(
     result = await _start_flow(hass, GBFS_URL)
     assert result["errors"] == {"base": "invalid_feed"}
     assert _requested(aioclient_mock) == [GBFS_URL]
+
+    await finish_user_flow(hass, aioclient_mock, result)
 
 
 @pytest.mark.parametrize("url", UNUSABLE_URLS)
@@ -1060,6 +1056,8 @@ async def test_guard_config_flow(
     result = await _start_flow(hass, GBFS_URL)
     assert result["errors"] == {"base": "invalid_feed"}
     assert _requested(aioclient_mock) == [GBFS_URL]
+
+    await finish_user_flow(hass, aioclient_mock, result)
 
 
 @pytest.mark.parametrize("host", INTERNAL_HOSTS)
