@@ -23,6 +23,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_STATIONS,
     CONF_URL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
@@ -580,7 +581,12 @@ class StationStatus:
 
 
 class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
-    """Coordinator that polls station_status.json for all stations."""
+    """Coordinator that polls station_status.json once per system.
+
+    `raw_status` holds every station the feed publishes, for diagnostics. `data`
+    holds only the selected stations, so a change at another station doesn't wake
+    the selected stations' entities.
+    """
 
     config_entry: GbfsConfigEntry
 
@@ -591,6 +597,9 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
             name=DOMAIN,
             config_entry=entry,
             update_interval=timedelta(seconds=DEFAULT_SCAN_INTERVAL),
+            # Notify listeners only when the selected stations changed.
+            # StationStatus compares by value, so an unchanged poll leaves data equal.
+            always_update=False,
         )
         self._session = async_get_clientsession(hass)
         self._url: str = entry.data[CONF_URL]
@@ -598,7 +607,22 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
         self.station_info: dict[str, dict[str, Any]] = {}
         self.ebike_types: set[str] = set()
         self.raw_status: dict[str, dict[str, Any]] = {}
-        self.published_fields: set[str] = set()
+
+    @property
+    def published_fields(self) -> set[str]:
+        """Field names any station publishes in the last poll, for diagnostics."""
+        return {field for station in self.raw_status.values() for field in station}
+
+    def feed_statuses(self) -> dict[str, StationStatus]:
+        """Parse every station of the last poll, selected or not.
+
+        Costly on large feeds: for setup-time checks of what the feed reports,
+        not for each poll.
+        """
+        return {
+            station_id: StationStatus.from_feed(record, self.ebike_types)
+            for station_id, record in self.raw_status.items()
+        }
 
     def station_name(self, station_id: str) -> str | None:
         """Return station name in Home Assistant's language if available."""
@@ -646,7 +670,7 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
             return set()
 
     async def _async_update_data(self) -> dict[str, StationStatus]:
-        """Fetch and parse station_status.json for all stations."""
+        """Fetch station_status.json and parse the selected stations."""
         try:
             status = await async_fetch_json(
                 self._session, self._feeds[FEED_STATION_STATUS]
@@ -664,9 +688,6 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
             for station in stations
             if isinstance(station, dict) and "station_id" in station
         }
-        self.published_fields = {
-            field for station in self.raw_status.values() for field in station
-        }
 
         # Respect a valid feed ttl, kept between the default and MAX_SCAN_INTERVAL
         if (ttl := _count(status.get("ttl"))) is not None:
@@ -676,7 +697,11 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
                 _LOGGER.debug("Adjusting poll interval to %s due to feed ttl", interval)
                 self.update_interval = interval
 
+        # A big system lists thousands of stations, so parse only the selected
+        # ones. A selected station the feed omits stays out: its entities are
+        # unavailable.
         return {
             station_id: StationStatus.from_feed(record, self.ebike_types)
-            for station_id, record in self.raw_status.items()
+            for station_id in self.config_entry.options.get(CONF_STATIONS, [])
+            if (record := self.raw_status.get(station_id)) is not None
         }

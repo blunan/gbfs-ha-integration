@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -24,7 +24,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
 from .const import CONF_STATIONS
-from .coordinator import GbfsConfigEntry, GbfsCoordinator, StationStatus
+from .coordinator import GbfsConfigEntry, StationStatus
 from .entity import GbfsEntity
 
 
@@ -100,13 +100,10 @@ SENSORS: tuple[GbfsSensorEntityDescription, ...] = (
 
 
 def _reported(
-    coordinator: GbfsCoordinator, description: GbfsSensorEntityDescription
+    statuses: Iterable[StationStatus], description: GbfsSensorEntityDescription
 ) -> bool:
     """Return True if any station reports a value for this sensor."""
-    return any(
-        description.value_fn(station) is not None
-        for station in coordinator.data.values()
-    )
+    return any(description.value_fn(station) is not None for station in statuses)
 
 
 async def async_setup_entry(
@@ -116,10 +113,13 @@ async def async_setup_entry(
 ) -> None:
     """Set up GBFS sensors for the selected stations."""
     coordinator = entry.runtime_data
+    # Optional sensors depend on the whole feed, not only the selected stations,
+    # which are all the coordinator parses on each poll. Parse the feed once here.
+    statuses = coordinator.feed_statuses().values()
     descriptions = [
         description
         for description in SENSORS
-        if not description.optional or _reported(coordinator, description)
+        if not description.optional or _reported(statuses, description)
     ]
     async_add_entities(
         GbfsSensor(coordinator, station_id, description)
