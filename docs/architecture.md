@@ -22,7 +22,7 @@ Integration source files live in `custom_components/gbfs/`:
 | `diagnostics.py` | Diagnostic payload generator for config entries |
 | `const.py` | Integration constants and exception hierarchy |
 | `icons.json` | Default icons for every entity, including the state icons of the binary sensors |
-| `strings.json`, `translations/` | UI, entity and update-error strings in English and Spanish |
+| `strings.json`, `translations/` | UI, entity and update-error strings in English, Spanish and Latin American Spanish (`es-419`) |
 | `brand/` | Integration icon and branding assets |
 
 ## Lifecycle overview

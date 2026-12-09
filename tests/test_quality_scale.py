@@ -12,12 +12,17 @@ import pytest
 from custom_components.gbfs import binary_sensor, sensor
 from custom_components.gbfs.const import DOMAIN
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import entity_registry as er, translation
 from homeassistant.helpers.icon import async_get_icons
 
 COMPONENT = Path(sensor.__file__).parent
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
-TRANSLATION_FILES = ("strings.json", "translations/en.json", "translations/es.json")
+TRANSLATION_FILES = (
+    "strings.json",
+    "translations/en.json",
+    "translations/es.json",
+    "translations/es-419.json",
+)
 
 
 def _load(name: str) -> dict[str, Any]:
@@ -118,6 +123,39 @@ def test_translation_files_match() -> None:
             assert set(PLACEHOLDER.findall(text)) == set(
                 PLACEHOLDER.findall(reference[path])
             ), (name, path)
+
+
+def test_es_419_matches_es() -> None:
+    """The es-419 translation is a copy of es."""
+    # Both are Latin American Spanish today and must be edited together; if es-419 wording ever needs to differ, change this test.
+    assert (COMPONENT / "translations/es-419.json").read_bytes() == (
+        COMPONENT / "translations/es.json"
+    ).read_bytes()
+
+
+async def test_es_419_translations_load(hass: HomeAssistant) -> None:
+    """Home Assistant doesn't fall back from es-419 to es, so es-419 needs its own file."""
+    prefix = f"component.{DOMAIN}"
+    expected = {
+        "entity": (f"{prefix}.entity.sensor.bikes_available.name", "Bicis disponibles"),
+        "config": (
+            f"{prefix}.config.error.no_stations",
+            "Selecciona al menos una estación",
+        ),
+        "options": (
+            f"{prefix}.options.error.no_stations",
+            "Selecciona al menos una estación",
+        ),
+        "exceptions": (
+            f"{prefix}.exceptions.cannot_connect.message",
+            "No se pudo conectar al feed: {error}",
+        ),
+    }
+    for category, (key, text) in expected.items():
+        translations = await translation.async_get_translations(
+            hass, "es-419", category, {DOMAIN}
+        )
+        assert translations[key] == text
 
 
 def test_exceptions_carry_the_error_detail() -> None:

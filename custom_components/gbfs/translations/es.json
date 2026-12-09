@@ -13,14 +13,14 @@
       },
       "stations": {
         "title": "Selecciona estaciones",
-        "description": "Cada estación seleccionada se convierte en un device con sus propios sensores.",
+        "description": "Cada estación seleccionada se convierte en un dispositivo con sus propios sensores.",
         "data": {
           "stations": "Estaciones"
         }
       },
       "reconfigure": {
         "title": "Cambiar la URL del feed",
-        "description": "Ingresa la nueva URL de auto-discovery (gbfs.json) de este sistema de bicicletas compartidas. Las estaciones cuyos ID se mantienen conservan sus devices, entidades e historial.",
+        "description": "Ingresa la nueva URL de auto-discovery (gbfs.json) de este sistema de bicicletas compartidas. Las estaciones cuyos ID se mantienen conservan sus dispositivos, entidades e historial.",
         "data": {
           "url": "URL de gbfs.json"
         },
@@ -30,7 +30,7 @@
       },
       "reconfigure_stations": {
         "title": "Selecciona estaciones",
-        "description": "El nuevo feed no publica estas estaciones:\n\n{missing}\n\nSus entidades quedan no disponibles y puedes eliminar sus devices después. Selecciona las estaciones a monitorear del nuevo feed.",
+        "description": "El nuevo feed no publica estas estaciones:\n\n{missing}\n\nSus entidades quedan no disponibles y puedes eliminar sus dispositivos después. Selecciona las estaciones a monitorear del nuevo feed.",
         "data": {
           "stations": "Estaciones"
         }
