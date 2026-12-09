@@ -214,19 +214,30 @@ async def test_changed_stations_reload(
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
     coordinator = config_entry.runtime_data
+    assert set(coordinator.data) == {"1", "2"}
     assert hass.states.get("sensor.station_gamma_bikes_available") is None
 
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "init"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {CONF_STATIONS: ["2", "3"]}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
+    assert config_entry.options == {CONF_STATIONS: ["2", "3"]}
 
+    # Home Assistant reloads the entry as the options changed
+    await hass.async_block_till_done()
     assert config_entry.state is ConfigEntryState.LOADED
     assert config_entry.runtime_data is not coordinator
+    assert set(config_entry.runtime_data.data) == {"2", "3"}
     assert hass.states.get("sensor.station_gamma_bikes_available").state == "5"
     assert hass.states.get("binary_sensor.station_gamma_renting") is not None
+    assert hass.states.get("sensor.station_beta_bikes_available").state == "0"
+    # Station 1's entities stay in the registry and show as unavailable
+    assert hass.states.get("sensor.station_alpha_bikes_available").state == (
+        STATE_UNAVAILABLE
+    )
 
 
 async def test_same_stations_do_not_reload(

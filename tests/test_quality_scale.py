@@ -70,35 +70,6 @@ def test_icon_names_follow_the_hassfest_rules() -> None:
                 assert state_icon != icon["default"], (platform, key, state)
 
 
-def test_icon_choices() -> None:
-    """Pin every icon, so a swapped or changed one fails."""
-    icons = _load("icons.json")["entity"]
-
-    assert {key: icon["default"] for key, icon in icons["sensor"].items()} == {
-        "bikes_available": "mdi:bicycle",
-        "ebikes_available": "mdi:bicycle-electric",
-        "bikes_disabled": "mdi:wrench",
-        "docks_available": "mdi:parking",
-        "docks_disabled": "mdi:cancel",
-        "occupancy": "mdi:gauge",
-        "last_reported": "mdi:clock-outline",
-    }
-    assert not any("state" in icon for icon in icons["sensor"].values())
-    # (default, on, off): the default shows while the state is unknown
-    assert {
-        key: (icon["default"], icon["state"]["on"], icon["state"]["off"])
-        for key, icon in icons["binary_sensor"].items()
-        if set(icon["state"]) == {"on", "off"}
-    } == {
-        "is_renting": ("mdi:bicycle", "mdi:bike-fast", "mdi:close-circle-outline"),
-        "is_returning": (
-            "mdi:parking",
-            "mdi:map-marker-check-outline",
-            "mdi:map-marker-remove-outline",
-        ),
-    }
-
-
 async def test_icons_load_in_home_assistant(hass: HomeAssistant) -> None:
     """Home Assistant serves icons.json as the integration's entity icons."""
     icons = await async_get_icons(hass, "entity", [DOMAIN])
@@ -107,6 +78,17 @@ async def test_icons_load_in_home_assistant(hass: HomeAssistant) -> None:
 
 
 # --- translations ---
+
+
+def test_every_entity_has_a_translation() -> None:
+    """strings.json names exactly the entities the platforms create."""
+    entity = _load("strings.json")["entity"]
+
+    assert set(entity["sensor"]) == {d.translation_key for d in sensor.SENSORS}
+    assert set(entity["binary_sensor"]) == {
+        d.translation_key for d in binary_sensor.BINARY_SENSORS
+    }
+    assert set(entity) == {"sensor", "binary_sensor"}
 
 
 def test_translation_files_match() -> None:

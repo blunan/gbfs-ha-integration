@@ -139,20 +139,23 @@ async def test_message_stays_english_in_another_language(
     )
 
 
-@pytest.mark.parametrize(
-    ("key", "message"),
-    [
-        ("cannot_connect", "No se pudo conectar al feed: {error}"),
-        ("invalid_feed", "El feed no es un GBFS válido: {error}"),
-        ("malformed_status", "station_status.json con formato incorrecto: {error}"),
-    ],
-)
-async def test_spanish_exception_messages(
-    hass: HomeAssistant, key: str, message: str
-) -> None:
-    """The Spanish translation loads with the same placeholder."""
-    translations = await translation.async_get_translations(
-        hass, "es", "exceptions", {DOMAIN}
+@pytest.mark.parametrize("language", ["es", "es-419"])
+async def test_spanish_exception_messages(hass: HomeAssistant, language: str) -> None:
+    """Each exception message loads in Spanish and carries the error detail.
+
+    Home Assistant falls back to English for a key a language lacks, so a message
+    equal to the English one means the Spanish key is missing.
+    """
+    english = await translation.async_get_translations(
+        hass, "en", "exceptions", {DOMAIN}
+    )
+    spanish = await translation.async_get_translations(
+        hass, language, "exceptions", {DOMAIN}
     )
 
-    assert translations[f"component.{DOMAIN}.exceptions.{key}.message"] == message
+    prefix = f"component.{DOMAIN}.exceptions."
+    keys = [key for key in english if key.startswith(prefix)]
+    assert keys
+    for key in keys:
+        assert spanish[key] != english[key], key
+        assert "{error}" in spanish[key], key

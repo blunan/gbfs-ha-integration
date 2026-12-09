@@ -284,46 +284,66 @@ def _named(text: str, encoding: str) -> bytes:
 
 
 @pytest.mark.parametrize(
-    ("content", "content_type"),
+    ("content", "content_type", "expected"),
     [
         pytest.param(
-            _named(NAME, "iso-8859-1"), "text/plain; charset=iso-8859-1", id="latin1"
+            _named(NAME, "iso-8859-1"),
+            "text/plain; charset=iso-8859-1",
+            NAME,
+            id="latin1",
         ),
         pytest.param(
-            _named("Plaza €", "cp1252"), "text/plain; charset=windows-1252", id="cp1252"
+            _named("Plaza €", "cp1252"),
+            "text/plain; charset=windows-1252",
+            "Plaza €",
+            id="cp1252",
         ),
         pytest.param(
             _named("東京", "shift_jis"),
             "application/json; charset=shift_jis",
+            "東京",
             id="sjis",
         ),
         pytest.param(
-            _named(NAME, "utf-16"), "application/json; charset=utf-16", id="utf16_bom"
+            _named(NAME, "utf-16"),
+            "application/json; charset=utf-16",
+            NAME,
+            id="utf16_bom",
         ),
         pytest.param(
-            _named("ภาษาไทย", "cp874"), "text/plain; charset=windows-874", id="cp874"
+            _named("ภาษาไทย", "cp874"),
+            "text/plain; charset=windows-874",
+            "ภาษาไทย",
+            id="cp874",
         ),
         pytest.param(
             _named("香港", "big5hkscs"),
             "text/plain; charset=big5-hkscs",
+            "香港",
             id="big5hkscs",
         ),
-        pytest.param(_named(NAME, "utf-8"), "text/plain", id="text_plain_utf8"),
+        pytest.param(_named(NAME, "utf-8"), "text/plain", NAME, id="text_plain_utf8"),
         pytest.param(
-            b'\n  {"name": "Plaza Pe\xc3\xb1a"}\r\n ', "text/html", id="whitespace"
+            b'\n  {"name": "Plaza Pe\xc3\xb1a"}\r\n ',
+            "text/html",
+            NAME,
+            id="whitespace",
         ),
     ],
 )
 async def test_declared_charset_is_honored(
-    hass: HomeAssistant, aioclient_mock, content: bytes, content_type: str
+    hass: HomeAssistant,
+    aioclient_mock,
+    content: bytes,
+    content_type: str,
+    expected: str,
 ) -> None:
     """A text charset in the allowlist decodes the body, whatever the content type."""
     aioclient_mock.get(
         GBFS_URL, content=content, headers={"Content-Type": content_type}
     )
 
-    data = await _fetch(hass)
-    assert data["name"] in (NAME, "Plaza €", "東京", "ภาษาไทย", "香港")
+    assert await _fetch(hass) == {"name": expected}
 
 
 WIDE_CHARSETS = ["utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"]

@@ -6,6 +6,8 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.gbfs.const import CONF_STATIONS, CONF_URL, DOMAIN
+from custom_components.gbfs.coordinator import StationStatus
+from custom_components.gbfs.sensor import SENSORS
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
@@ -21,6 +23,32 @@ from .conftest import (
 
 # A second, independent system
 OTHER_ORIGIN = "https://other.example.com"
+
+
+OCCUPANCY = next(d for d in SENSORS if d.key == "occupancy")
+
+
+@pytest.mark.parametrize(
+    ("bikes", "docks", "expected"),
+    [
+        (9, 30, 23.1),
+        (0, 5, 0.0),
+        (5, 0, 100.0),
+        # An unknown count makes the share unknown, not 0 or 100
+        (None, 30, None),
+        (9, None, None),
+        (None, None, None),
+        # Nothing to divide
+        (0, 0, None),
+    ],
+)
+def test_occupancy(
+    bikes: int | None, docks: int | None, expected: float | None
+) -> None:
+    """Occupancy is the share of bikes among bikes and docks, to one decimal."""
+    station = StationStatus(bikes_available=bikes, docks_available=docks)
+
+    assert OCCUPANCY.value_fn(station) == expected
 
 
 async def _setup(hass: HomeAssistant, config_entry) -> None:
