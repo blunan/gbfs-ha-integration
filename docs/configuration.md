@@ -1,10 +1,10 @@
 ---
-description: Find your bike-share system's GBFS feed URL, add the integration to Home Assistant, and choose and manage the stations you track.
+description: Find your bike-share system's GBFS feed URL, add the integration to Home Assistant, choose and manage the stations you track, and change the feed URL.
 ---
 
 # Configuration
 
-Find your system's feed URL, add the integration, and manage the stations you track.
+Find your system's feed URL, add the integration, manage the stations you track, and change the feed URL.
 
 ## Find your system's feed { #find-your-feed }
 
@@ -91,6 +91,22 @@ When options are saved:
 - **Added stations** create their device and entities when the entry reloads or next loads, as described above.
 - **Removed stations** stop updating and are marked unavailable. Their entity IDs and historical statistics are preserved in case you re-add them later.
 - **Permanently deleting removed devices:** Open the unselected station's device page, open the three-dots menu, and select **Delete**. (Active stations cannot be deleted while selected; they would be recreated on reload).
+
+## Change the feed URL { #reconfigure }
+
+When the operator moves its feed, for example to a new domain or from a GBFS 2.x to a 3.0 URL, change the URL on the existing entry instead of deleting it. Deleting and re-adding the entry creates new devices, which breaks device triggers, conditions and actions, and loses custom entity IDs and names, areas, labels and disabled-entity settings.
+
+1. Go to **Settings** > **Devices & services** > **GBFS**.
+2. Open the three-dots menu on the integration entry and select **Reconfigure**.
+3. Edit the URL, then select **Submit**.
+
+The URL is validated and fetched as in [Step 1: feed URL](#step-1-feed-url), with the same [setup errors](#setup-errors), except duplicates (see below).
+
+- **Same stations:** if every selected station is in the new feed, the entry switches to the new URL and reloads. Entity IDs, history, devices and automations stay, because they're keyed by the entry and the station IDs. The entry's title (you may have renamed it) and the selection don't change. Submitting the same URL reloads the entry and changes nothing.
+- **Missing stations:** if the new feed lacks some selected stations, a second step names them, by the device names you see, including your renames. It lists the new feed's stations with the ones still present preselected. Select at least one station, then submit. The URL and the selection are saved together and the entry reloads.
+- **Dropped stations:** their entities become unavailable, and you can delete their devices afterwards (see [Managing stations](#change-stations)).
+- **Duplicates:** a URL that another entry already uses, including an ignored entry, aborts with **This GBFS feed is already configured**.
+- **Failing entries:** **Reconfigure** works when the entry isn't loaded or is retrying setup, which is the usual case after a feed moves. Saving loads the entry from the new URL.
 
 ## Multiple systems
 

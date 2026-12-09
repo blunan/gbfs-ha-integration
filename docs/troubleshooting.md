@@ -54,7 +54,7 @@ When enabled, logs record network response times (`Finished fetching gbfs data i
 
 ## Startup retries
 
-If the initial connection to `gbfs.json` or `station_information.json` fails during startup, Home Assistant retries connection with exponential backoff. The entry initializes automatically once the feed responds. **Configure** still opens during retries, as long as the feed is reachable.
+If the initial connection to `gbfs.json` or `station_information.json` fails during startup, Home Assistant retries connection with exponential backoff. The entry initializes automatically once the feed responds. **Configure** still opens during retries, as long as the feed is reachable. If the operator moved the feed, change the URL with **Reconfigure** (see [Change the feed URL](configuration.md#reconfigure)).
 
 Startup failures don't log `Error fetching gbfs data`. On Home Assistant 2026.9 and later, Home Assistant logs an INFO line with the cause, `Config entry '<title>' for gbfs integration not ready yet: <message>; Retrying in N seconds`, and the integration card shows the message as the retry reason. On 2026.3 to 2026.8, the log says only `not ready yet` and the card shows no reason.
 
@@ -64,6 +64,7 @@ Occurs when recent polling requests fail (server outage, network interruption, H
 
 - The integration continues polling at the normal interval and restores entities automatically once the feed responds.
 - Check the logs for `Error fetching gbfs data`, which ends with the cause in English and, where there is one, the redacted feed URL, for example `Error fetching gbfs data: Failed to connect to the feed: Error querying https://gbfs.example.com/gbfs/en/station_status.json: 500 Internal Server Error`. When connection recovers, the log records `Fetching gbfs data recovered`.
+- If the operator moved the feed and the old URL returns 404 or no longer connects, change the URL with **Reconfigure** (see [Change the feed URL](configuration.md#reconfigure)).
 
 ## One station is unavailable
 

@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse, urlunparse
-
-import aiohttp
 
 # Home Assistant 2026.3 to 2026.8 ship voluptuous; 2026.9 and later alias it to
 # probatio, and type the schema parameters with probatio. mypy reads the real
@@ -23,6 +22,7 @@ from homeassistant.config_entries import (
     OptionsFlowWithReload,
 )
 from homeassistant.core import callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     SelectOptionDict,
@@ -52,6 +52,7 @@ from .coordinator import (
     localized_text,
     sanitize_url,
 )
+from .entity import station_identifier
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -91,6 +92,19 @@ def _station_labels(
         or str(station["station_id"])
         for station in stations
     }
+
+
+# Every ASCII punctuation character can be backslash-escaped in Markdown
+_MARKDOWN_SPECIAL = re.compile(r"[!-/:-@\[-`{-~]")
+
+
+def _markdown_text(text: str) -> str:
+    """Return text that the frontend's Markdown renders as typed, on one line.
+
+    Device names come from the feed or the user, so they can't be allowed to
+    form a link, an image or a heading.
+    """
+    return _MARKDOWN_SPECIAL.sub(r"\\\g<0>", " ".join(text.split()))
 
 
 USER_SCHEMA = vol.Schema(
@@ -135,7 +149,12 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._url: str = ""
         self._title: str = ""
+        self._feeds: dict[str, str] = {}
         self._stations: dict[str, str] = {}
+        # Reconfigure only: the unique ID of the new URL, and the selected stations
+        # that the new feed doesn't publish
+        self._new_unique_id: str = ""
+        self._missing: list[str] = []
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -152,6 +171,7 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
                 if self._configured_with_credentials(unique_id):
                     return self.async_abort(reason="already_configured")
                 if not (error := await self._async_load_feed(url)):
+                    self._title = await self._async_system_name()
                     return await self.async_step_stations()
                 errors["base"] = error
 
@@ -174,8 +194,24 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
             for entry in self._async_current_entries()
         )
 
+    def _configured_by_another_entry(
+        self, entry: GbfsConfigEntry, unique_id: str
+    ) -> bool:
+        """Return True if an entry other than this one is the feed with unique_id.
+
+        The reconfigured entry is skipped: it has the ID when the URL is unchanged,
+        and a legacy ID with userinfo may normalize to the new one. Ignored entries
+        count, since Home Assistant would give two entries the same unique ID.
+        """
+        return any(
+            unique_id == other.unique_id
+            or unique_id == _unique_id(other.data.get(CONF_URL, ""))
+            for other in self._async_current_entries(include_ignore=True)
+            if other.entry_id != entry.entry_id
+        )
+
     async def _async_load_feed(self, url: str) -> str | None:
-        """Fetch the feed and store what the next steps need.
+        """Fetch the feed and store the stations and URL the next steps need.
 
         Returns the error key if the feed can't be used.
         """
@@ -195,17 +231,17 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
         if not stations:
             return "invalid_feed"
         self._url = url
+        self._feeds = feeds
         self._stations = _station_labels(stations, self.hass.config.language)
-        self._title = await self._async_system_name(session, feeds)
         return None
 
-    async def _async_system_name(
-        self, session: aiohttp.ClientSession, feeds: dict[str, str]
-    ) -> str:
+    async def _async_system_name(self) -> str:
         """Fetch system name for the entry title."""
-        if url := feeds.get(FEED_SYSTEM_INFORMATION):
+        if url := self._feeds.get(FEED_SYSTEM_INFORMATION):
             try:
-                data = (await async_fetch_json(session, url)).get("data")
+                data = (
+                    await async_fetch_json(async_get_clientsession(self.hass), url)
+                ).get("data")
             except GbfsError:
                 data = None
             if isinstance(data, dict) and (
@@ -232,6 +268,101 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=_stations_schema(self._stations),
             errors=errors,
         )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the feed URL of an entry, keeping the stations that carry over.
+
+        Works when the entry isn't loaded: the old URL is often why it isn't. The
+        title stays, since the user may have renamed the entry.
+        """
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            url = user_input[CONF_URL].strip()
+            if (unique_id := _unique_id(url)) is None:
+                errors["base"] = "invalid_url"
+            elif self._configured_by_another_entry(entry, unique_id):
+                return self.async_abort(reason="already_configured")
+            elif not (error := await self._async_load_feed(url)):
+                self._new_unique_id = unique_id
+                self._missing = [
+                    station_id
+                    for station_id in entry.options.get(CONF_STATIONS, [])
+                    if station_id not in self._stations
+                ]
+                if not self._missing:
+                    return self.async_update_reload_and_abort(
+                        entry, unique_id=unique_id, data_updates={CONF_URL: url}
+                    )
+                return await self.async_step_reconfigure_stations()
+            else:
+                errors["base"] = error
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                USER_SCHEMA, user_input or entry.data
+            ),
+            errors=errors,
+            description_placeholders={"example_url": EXAMPLE_URL},
+        )
+
+    async def async_step_reconfigure_stations(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose the stations again, after the new feed dropped selected ones."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if self._configured_by_another_entry(entry, self._new_unique_id):
+                # Added while this form was open; nothing marks the URL as taken
+                return self.async_abort(reason="already_configured")
+            if user_input[CONF_STATIONS]:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    unique_id=self._new_unique_id,
+                    data_updates={CONF_URL: self._url},
+                    options={CONF_STATIONS: user_input[CONF_STATIONS]},
+                )
+            errors[CONF_STATIONS] = "no_stations"
+
+        selected = [
+            station_id
+            for station_id in entry.options.get(CONF_STATIONS, [])
+            if station_id in self._stations
+        ]
+        return self.async_show_form(
+            step_id="reconfigure_stations",
+            data_schema=_stations_schema(self._stations, selected),
+            errors=errors,
+            description_placeholders={"missing": self._missing_names(entry)},
+        )
+
+    def _missing_names(self, entry: GbfsConfigEntry) -> str:
+        """List the names of the selected stations the new feed lacks, as Markdown.
+
+        The names come from the device registry, so they are the ones the user
+        sees, including a rename, and they are there when the entry isn't loaded.
+        A station with no device yet shows its ID.
+        """
+        # Listing the entry's devices works on every supported Home Assistant:
+        # async_get_device is deprecated and its replacement is newer than 2026.3
+        devices = {
+            identifier: device
+            for device in dr.async_entries_for_config_entry(
+                dr.async_get(self.hass), entry.entry_id
+            )
+            for domain, identifier in device.identifiers
+            if domain == DOMAIN
+        }
+        names = []
+        for station_id in self._missing:
+            device = devices.get(station_identifier(entry.entry_id, station_id))
+            name = (device and (device.name_by_user or device.name)) or station_id
+            names.append(f"- {_markdown_text(name)}")
+        return "\n".join(names)
 
     @staticmethod
     @callback

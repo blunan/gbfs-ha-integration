@@ -20,7 +20,7 @@ Read the relevant files and tests before changing behavior. Treat the repository
 - `custom_components/gbfs/`: Home Assistant integration source.
   - `manifest.json`: integration metadata, dependencies, platforms, and version.
   - `__init__.py`: config-entry setup/unload, platform forwarding, and device cleanup.
-  - `config_flow.py`: feed discovery, station selection, and options flow.
+  - `config_flow.py`: feed discovery, station selection, reconfigure and options flows.
   - `coordinator.py`: feed resolution, HTTP fetching, GBFS normalization, station state, and polling.
   - `entity.py`: shared entity behavior, device association, unique IDs, and availability.
   - `sensor.py`: sensor descriptions and value extraction.
@@ -169,7 +169,8 @@ For new numeric measurements, choose Home Assistant device class, unit, and `sta
 
 - Keep user-facing setup and station selection resilient to incomplete feeds and connection errors.
 - Preserve the existing config-entry data/options contract unless a migration is included.
-- Test first setup, invalid/unreachable feeds, station selection, options changes, and reload behavior when affected.
+- Reconfigure keeps the entry's title. It checks duplicates against the other entries only (`_abort_if_unique_id_configured` would match the entry's own ID), ignored entries and legacy unique IDs with userinfo included. It updates the URL, unique ID and options together.
+- Test first setup, invalid/unreachable feeds, station selection, options changes, reconfigure, and reload behavior when affected.
 - Keep user-visible strings in translation files rather than hardcoding them in Python.
 
 ### Translations

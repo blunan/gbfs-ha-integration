@@ -10,7 +10,7 @@ Paste your system's `gbfs.json` URL and choose your stations. Each station becom
 
 ## Highlights
 
-- **UI setup:** Enter the feed URL and choose stations from a multi-select list. Add or remove stations later at any time.
+- **UI setup:** Enter the feed URL and choose stations from a multi-select list. Add or remove stations, or change the feed URL, later at any time.
 - **Universal GBFS support:** Handles GBFS 1.x, 2.x, and 3.0 feeds, including localized station names.
 - **Feed-aware entities:** Automatically adapts to what each system publishes (standard bikes, e-bikes, free docks, out-of-service equipment).
 - **Efficient polling:** A single request to `station_status.json` every 60 seconds (or the feed's `ttl`, if longer, up to 5 minutes) updates all configured stations at once.
@@ -44,7 +44,7 @@ GBFS Feed (e.g., Ecobici)             -> Integration entry
 | Guide | Description |
 |---|---|
 | [Installation](installation.md) | Install via Marketplace, HACS, or manual file copy |
-| [Configuration](configuration.md) | Find feed URLs, add the integration, and manage stations |
+| [Configuration](configuration.md) | Find feed URLs, add the integration, manage stations, and change the feed URL |
 | [Entities](entities.md) | Sensor definitions, occupancy formulas, and status states |
 | [Dashboards and automations](examples.md) | Map cards, gauge displays, and commute alert automations |
 | [Supported feeds](feeds.md) | Technical reference on GBFS specifications, fields, and versions |
