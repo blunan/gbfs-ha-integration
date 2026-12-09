@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/blunan/gbfs-ha-integration/compare/v0.2.1...v0.3.0) (2026-12-09)
+
+
+### Features
+
+* add entity icons and translated errors, and reload only on option changes ([#43](https://github.com/blunan/gbfs-ha-integration/issues/43)) ([b651573](https://github.com/blunan/gbfs-ha-integration/commit/b651573dc277fdf9833e2a21e8490643c97f0f30))
+* change a system's feed URL without losing its stations ([#46](https://github.com/blunan/gbfs-ha-integration/issues/46)) ([b670f91](https://github.com/blunan/gbfs-ha-integration/commit/b670f91e4923b72b637e4f7e75c29f79b2f7b20f))
+
 ## [0.2.1](https://github.com/blunan/gbfs-ha-integration/compare/v0.2.0...v0.2.1) (2026-12-09)
 
 
