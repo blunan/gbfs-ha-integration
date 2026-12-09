@@ -41,11 +41,11 @@ Entry Startup (Boot, Reload, or Options Change)
   3. Platform Setup:
      - Instantiate entities for selected stations matching available feed fields
 
-Periodic Polling (Every 60s, or feed TTL up to 15 min)
+Periodic Polling (Every 60s, or feed TTL up to 5 min)
   1. GbfsCoordinator._async_update_data():
      - Fetch station_status.json
      - Parse records into typed StationStatus dataclasses
-     - Dynamically adjust update interval if feed TTL exceeds 60 seconds (capped at 900)
+     - Dynamically adjust update interval if feed TTL exceeds 60 seconds (capped at 300)
   2. Entities update state
 ```
 
@@ -108,7 +108,7 @@ The integration normalizes variations across GBFS specifications into a consiste
 
 - **Single Polling Request:** One HTTP GET retrieves status for all stations in the system, eliminating per-station overhead.
 - **Station Metadata Caching:** Station names, coordinates, and e-bike definitions are loaded during `_async_setup` and cached for the duration of the entry.
-- **Dynamic Polling Interval:** Defaults to 60 seconds. If `station_status.json` includes a valid `ttl` (a whole number, read like a count) greater than 60 seconds, the coordinator extends its interval to match, capped at 900 seconds (15 minutes). A `ttl` below 60 still gives 60; a `ttl` that isn't a valid count is ignored.
+- **Dynamic Polling Interval:** Defaults to 60 seconds. If `station_status.json` includes a valid `ttl` (a whole number, read like a count) greater than 60 seconds, the coordinator extends its interval to match, capped at 300 seconds (5 minutes), the GBFS limit for how out-of-date station status may be. A `ttl` below 60 still gives 60; a `ttl` that isn't a valid count is ignored.
 - **Diagnostics Snapshot:** Retains raw unparsed status records and tracks all observed field names in `published_fields`.
 
 ## Entity design

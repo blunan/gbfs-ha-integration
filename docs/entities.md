@@ -79,7 +79,7 @@ All count sensors and the occupancy sensor use `state_class: measurement`. Home 
 
 ## Polling interval and data freshness
 
-The integration polls `station_status.json` every **60 seconds**, or at the feed's specified `ttl` (cache duration) if longer, up to **15 minutes**. A `ttl` below 60 seconds still gives 60, and a `ttl` that isn't a non-negative whole number is ignored. A single request updates all configured stations for that feed simultaneously.
+The integration polls `station_status.json` every **60 seconds**, or at the feed's specified `ttl` (cache duration) if longer, up to **5 minutes**, the GBFS limit for how out-of-date station status may be. A `ttl` below 60 seconds still gives 60, and a `ttl` that isn't a non-negative whole number is ignored. A single request updates all configured stations for that feed simultaneously.
 
 ## Names and entity IDs { #names-and-entity-ids }
 

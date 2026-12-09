@@ -94,7 +94,7 @@ Ensure you added the station's **Bikes available** (`_bikes_available`) entity t
 
 ## Stale or delayed values
 
-Station sensor values reflect data published by the operator. If the **Last reported** timestamp is old, the operator backend is not updating. The integration checks for updates every 60 seconds (or the feed's TTL, if longer, up to 15 minutes).
+Station sensor values reflect data published by the operator. If the **Last reported** timestamp is old, the operator backend is not updating. The integration checks for updates every 60 seconds (or the feed's TTL, if longer, up to 5 minutes).
 
 ## Removed station device still visible
 

@@ -13,7 +13,7 @@ Paste your system's `gbfs.json` URL and choose your stations. Each station becom
 - **UI setup:** Enter the feed URL and choose stations from a multi-select list. Add or remove stations later at any time.
 - **Universal GBFS support:** Handles GBFS 1.x, 2.x, and 3.0 feeds, including localized station names.
 - **Feed-aware entities:** Automatically adapts to what each system publishes (standard bikes, e-bikes, free docks, out-of-service equipment).
-- **Efficient polling:** A single request to `station_status.json` every 60 seconds (or the feed's `ttl`, if longer, up to 15 minutes) updates all configured stations at once.
+- **Efficient polling:** A single request to `station_status.json` every 60 seconds (or the feed's `ttl`, if longer, up to 5 minutes) updates all configured stations at once.
 - **Ready for dashboards and maps:** Station coordinates attach to the bikes sensor for map cards, and numeric sensors support long-term statistics.
 - **Built-in diagnostics:** Export integration state and raw station records directly from the UI.
 
