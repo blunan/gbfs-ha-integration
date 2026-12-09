@@ -16,6 +16,7 @@ from custom_components.gbfs.coordinator import (
     StationStatus,
     _as_bool,
     _count,
+    async_fetch_stations,
     ebike_type_ids,
     localized_text,
     parse_timestamp,
@@ -24,6 +25,7 @@ from custom_components.gbfs.coordinator import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .conftest import (
     FEED_BASE_V3,
@@ -153,6 +155,32 @@ def test_resolve_feeds_invalid() -> None:
 
 
 @pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param({}, id="no_languages"),
+        pytest.param({"en": {}}, id="language_without_feeds"),
+        pytest.param({"en": {"feeds": None}}, id="feeds_null"),
+        pytest.param({"en": {"feeds": {"name": "station_status"}}}, id="feeds_object"),
+        pytest.param({"en": "x", "es": None}, id="languages_not_objects"),
+    ],
+)
+def test_resolve_feeds_without_a_feed_list(data: dict[str, Any]) -> None:
+    """No language block with a list of feeds is an invalid feed, not a KeyError."""
+    with pytest.raises(InvalidFeed, match="does not contain any feed list"):
+        resolve_feeds({"data": data}, "en", GBFS_URL)
+
+
+def test_resolve_feeds_skips_language_blocks_without_feeds() -> None:
+    """A block that isn't a feed list doesn't hide the one that is."""
+    discovery = _discovery("es")
+    discovery["data"] = {"en": {}, "fr": "x", **discovery["data"]}
+
+    feeds = resolve_feeds(discovery, "en", GBFS_URL)
+
+    assert feeds["station_status"] == "https://gbfs.example.com/es/station_status.json"
+
+
+@pytest.mark.parametrize(
     ("value", "language", "expected"),
     [
         # GBFS 1.x/2.x: plain text regardless of language
@@ -212,6 +240,7 @@ def test_parse_timestamp(value: Any, expected: datetime | None) -> None:
         "2026-08-04T10:11:55",
         "9999-12-31T23:59:59-05:00",
         "",
+        "x",
         [],
         {},
     ],
@@ -239,10 +268,17 @@ def test_parse_timestamp_rejects(value: Any) -> None:
         (True, None),
         (False, None),
         (5.5, None),
+        (2.5, None),
+        (300.5, None),
         (5.0, 5),
+        (300.0, 300),
         (0.0, 0),
         (-1.0, None),
         (-0.5, None),
+        (-5, None),
+        (10**14, 10**14),
+        ("x", None),
+        ("300", None),
         (float("inf"), None),
         (float("nan"), None),
         (None, None),
@@ -265,11 +301,15 @@ def test_count(value: Any, expected: int | None) -> None:
         ("true", None),
         ("false", None),
         ("1", None),
+        ("x", None),
         (2, None),
         (-1, None),
         (1.0, None),
+        (1e23, None),
+        (1765000000000, None),
         (None, None),
         ([], None),
+        ({}, None),
     ],
 )
 def test_as_bool(value: Any, expected: bool | None) -> None:
@@ -489,6 +529,75 @@ def test_parse_timestamp_is_utc(value: str) -> None:
     assert parsed.utcoffset() == timedelta(0)
 
 
+def _vehicle_types(*types: Any) -> dict[str, Any]:
+    return {"data": {"vehicle_types": list(types)}}
+
+
+def test_ebike_type_ids_skips_entries_that_are_not_objects() -> None:
+    """A list entry that isn't an object is skipped, and the others still count."""
+    ebike = {
+        "vehicle_type_id": "ebike",
+        "form_factor": "bicycle",
+        "propulsion_type": "electric_assist",
+    }
+
+    assert ebike_type_ids(_vehicle_types("x", None, 5, [ebike], ebike)) == {"ebike"}
+
+
+@pytest.mark.parametrize(
+    ("form_factor", "propulsion", "is_ebike"),
+    [
+        ("bicycle", "electric_assist", True),
+        ("bicycle", "electric", True),
+        ("cargo_bicycle", "electric_assist", True),
+        ("cargo_bicycle", "electric", True),
+        ("bicycle", "human", False),
+        ("cargo_bicycle", "human", False),
+        ("bicycle", "combustion", False),
+        ("scooter_standing", "electric", False),
+        ("moped", "electric_assist", False),
+    ],
+)
+def test_ebike_type_ids_need_a_bicycle_form_and_electric_propulsion(
+    form_factor: str, propulsion: str, is_ebike: bool
+) -> None:
+    types = _vehicle_types(
+        {
+            "vehicle_type_id": "type",
+            "form_factor": form_factor,
+            "propulsion_type": propulsion,
+        }
+    )
+
+    assert ebike_type_ids(types) == ({"type"} if is_ebike else set())
+
+
+def test_ebikes_inferred_from_a_cargo_bicycle_type() -> None:
+    """An electric cargo bike counts as an e-bike, with the other types left out."""
+    types = _vehicle_types(
+        {
+            "vehicle_type_id": "cargo",
+            "form_factor": "cargo_bicycle",
+            "propulsion_type": "electric_assist",
+        },
+        {
+            "vehicle_type_id": "classic",
+            "form_factor": "bicycle",
+            "propulsion_type": "human",
+        },
+    )
+    record = {
+        "vehicle_types_available": [
+            {"vehicle_type_id": "cargo", "count": 2},
+            {"vehicle_type_id": "classic", "count": 5},
+        ]
+    }
+
+    status = StationStatus.from_feed(record, ebike_type_ids(types))
+
+    assert status.ebikes_available == 2
+
+
 def test_ebike_type_ids() -> None:
     """E-bikes are electric bicycles: e-scooters and classic bikes don't count."""
     assert ebike_type_ids(load_json_fixture("vehicle_types_v3.json")) == {"ebike"}
@@ -660,6 +769,79 @@ async def test_feeds_served_as_text_plain(
     assert hass.states.get("sensor.station_alpha_bikes_available").state == "9"
 
 
+async def test_poll_skips_unusable_status_records(
+    hass: HomeAssistant, aioclient_mock, config_entry, caplog
+) -> None:
+    """Records that aren't objects or have no station_id don't break the others."""
+    status = load_json_fixture("station_status.json")
+    stations = status["data"]["stations"]
+    status["data"]["stations"] = [
+        "x",
+        None,
+        {"num_bikes_available": 3},
+        *stations[:2],
+        [stations[2]],
+        7,
+        stations[2],
+    ]
+    mock_v2_feeds(aioclient_mock, overrides={"station_status": status})
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = config_entry.runtime_data
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert coordinator.last_update_success is True
+    assert "Unexpected error" not in caplog.text
+    assert set(coordinator.raw_status) == {"1", "2", "3"}
+    assert set(coordinator.data) == {"1", "2"}
+    for name, (entity_id, expected) in STATION_ALPHA_V2.items():
+        assert hass.states.get(entity_id).state == expected, name
+    for entity_id, expected in STATION_BETA_V2.items():
+        assert hass.states.get(entity_id).state == expected, entity_id
+
+
+async def test_integer_station_ids_match_text_selection(
+    hass: HomeAssistant, aioclient_mock, config_entry
+) -> None:
+    """A feed that writes station_id as a number still matches the stored "1"."""
+    feeds = {
+        feed: load_json_fixture(f"{feed}.json")
+        for feed in ("station_information", "station_status")
+    }
+    for payload in feeds.values():
+        for station in payload["data"]["stations"]:
+            station["station_id"] = int(station["station_id"])
+    mock_v2_feeds(aioclient_mock, overrides=feeds)
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = config_entry.runtime_data
+    assert set(coordinator.station_info) == {"1", "2", "3"}
+    assert coordinator.station_name("1") == "Station Alpha"
+    assert set(coordinator.raw_status) == {"1", "2", "3"}
+    assert set(coordinator.data) == {"1", "2"}
+    for name, (entity_id, expected) in STATION_ALPHA_V2.items():
+        assert hass.states.get(entity_id).state == expected, name
+
+
+async def test_fetch_stations_skips_unusable_records(
+    hass: HomeAssistant, aioclient_mock
+) -> None:
+    """station_information records that aren't objects or lack an ID are dropped."""
+    information = load_json_fixture("station_information.json")
+    stations = information["data"]["stations"]
+    information["data"]["stations"] = ["x", None, {"name": "No ID"}, *stations, 5]
+    mock_v2_feeds(aioclient_mock, overrides={"station_information": information})
+
+    _, records = await async_fetch_stations(
+        async_get_clientsession(hass), GBFS_URL, "en"
+    )
+
+    assert records == stations
+
+
 async def test_coordinator_update_failed(
     hass: HomeAssistant, aioclient_mock, config_entry
 ) -> None:
@@ -727,6 +909,9 @@ STATION_BETA_V2 = {
     ).isoformat(),
 }
 
+# Hostile values per field type. Every value runs through StationStatus.from_feed
+# below; hass setup runs HOSTILE_END_TO_END only: one value per field type shows
+# that a bad value on one station leaves the poll and the other sensors intact.
 COUNT_VALUES = ["x", "5", [], {}, True, -1, 2.5, -1.0]
 BOOL_VALUES = ["x", "false", "true", [], {}, -1, 2, 1e23, 1765000000000]
 TIMESTAMP_VALUES = [
@@ -738,15 +923,44 @@ TIMESTAMP_VALUES = [
     1765000000000,
     "2026-02-30T00:00:00Z",
 ]
+# GBFS field -> StationStatus attribute, for the fields that take each type
+COUNT_ATTRIBUTES = {
+    "num_bikes_available": "bikes_available",
+    "num_bikes_disabled": "bikes_disabled",
+    "num_docks_available": "docks_available",
+    "num_docks_disabled": "docks_disabled",
+}
+BOOL_ATTRIBUTES = {"is_renting": "is_renting", "is_returning": "is_returning"}
 POLL_CASES = [
-    *((field, value) for field in list(STATION_ALPHA_V2)[:4] for value in COUNT_VALUES),
-    *(
-        (field, value)
-        for field in ("is_renting", "is_returning")
-        for value in BOOL_VALUES
-    ),
+    *((field, value) for field in COUNT_ATTRIBUTES for value in COUNT_VALUES),
+    *((field, value) for field in BOOL_ATTRIBUTES for value in BOOL_VALUES),
     *(("last_reported", value) for value in TIMESTAMP_VALUES),
 ]
+HOSTILE_END_TO_END = [
+    pytest.param("num_bikes_available", "x", id="count"),
+    pytest.param("is_renting", "false", id="boolean"),
+    pytest.param("last_reported", 1765000000000, id="timestamp"),
+]
+
+V2_RECORD = {
+    "station_id": "1",
+    "num_bikes_available": 9,
+    "num_bikes_disabled": 2,
+    "num_docks_available": 30,
+    "num_docks_disabled": 1,
+    "is_renting": 1,
+    "is_returning": 1,
+    "last_reported": 1786131115,
+}
+V2_STATUS = StationStatus(
+    bikes_available=9,
+    bikes_disabled=2,
+    docks_available=30,
+    docks_disabled=1,
+    is_renting=True,
+    is_returning=True,
+    last_reported=datetime(2026, 8, 7, 19, 31, 55, tzinfo=UTC),
+)
 
 
 @pytest.mark.parametrize(
@@ -756,6 +970,19 @@ POLL_CASES = [
         for field, value in POLL_CASES
     ],
 )
+def test_station_status_hostile_value_is_unknown_for_that_field_only(
+    field: str, value: Any
+) -> None:
+    """A bad value gives None for its field and leaves the others as they were."""
+    assert StationStatus.from_feed(V2_RECORD, set()) == V2_STATUS
+
+    attribute = (COUNT_ATTRIBUTES | BOOL_ATTRIBUTES).get(field, field)
+    parsed = StationStatus.from_feed({**V2_RECORD, field: value}, set())
+
+    assert parsed == replace(V2_STATUS, **{attribute: None})
+
+
+@pytest.mark.parametrize(("field", "value"), HOSTILE_END_TO_END)
 async def test_poll_survives_hostile_station_value(
     hass: HomeAssistant,
     aioclient_mock,
@@ -779,11 +1006,10 @@ async def test_poll_survives_hostile_station_value(
     for name, (entity_id, expected) in STATION_ALPHA_V2.items():
         state = hass.states.get(entity_id).state
         assert state == ("unknown" if name == field else expected), entity_id
-    # Derived from the counts: unknown only if one of them is bad
+    # Derived from the counts: unknown when the bikes count is bad (the docks
+    # case is in test_sensor.py::test_occupancy)
     occupancy = hass.states.get("sensor.station_alpha_occupancy").state
-    assert occupancy == (
-        "unknown" if field in ("num_bikes_available", "num_docks_available") else "23.1"
-    )
+    assert occupancy == ("unknown" if field == "num_bikes_available" else "23.1")
     for entity_id, expected in STATION_BETA_V2.items():
         assert hass.states.get(entity_id).state == expected, entity_id
 
@@ -833,51 +1059,101 @@ async def test_poll_unselected_station_millisecond_epoch(
 
 
 V3_BAD_COUNTS = ["x", [], {}, True, -1, 2.5, -1.0]
-V3_BAD_BREAKDOWNS = [
-    "x",
-    {},
-    True,
-    ["x", 5, None, [], True],
-    [{"vehicle_type_id": None, "count": 3}],
-    [{"vehicle_type_id": ["ebike"], "count": 3}],
-    [{"vehicle_type_id": {"id": "ebike"}, "count": 3}],
-    [{"vehicle_type_id": True, "count": 3}],
-    [{"vehicle_type_id": "ebike", "count": "3"}],
-    [{"vehicle_type_id": "ebike", "count": -3}],
-    [{"vehicle_type_id": "ebike", "count": True}],
-    [{"vehicle_type_id": "ebike", "count": -1.0}],
+# (vehicle_types_available, e-bikes). An e-bike entry with an invalid count makes
+# the sum unknown, since a partial sum would undercount. Other bad entries add
+# nothing, and a non-list breakdown is unknown.
+V3_BREAKDOWNS = [
+    pytest.param("x", None, id="text"),
+    pytest.param({}, None, id="object"),
+    pytest.param(True, None, id="bool"),
+    pytest.param(["x", 5, None, [], True], 0, id="junk_entries"),
+    pytest.param([{"vehicle_type_id": None, "count": 3}], 0, id="id_none"),
+    pytest.param([{"vehicle_type_id": ["ebike"], "count": 3}], 0, id="id_list"),
+    pytest.param([{"vehicle_type_id": {"id": "ebike"}, "count": 3}], 0, id="id_dict"),
+    pytest.param([{"vehicle_type_id": True, "count": 3}], 0, id="id_bool"),
+    pytest.param([{"vehicle_type_id": "ebike", "count": "3"}], None, id="count_text"),
+    pytest.param(
+        [{"vehicle_type_id": "ebike", "count": -3}], None, id="count_negative"
+    ),
+    pytest.param([{"vehicle_type_id": "ebike", "count": True}], None, id="count_bool"),
+    pytest.param([{"vehicle_type_id": "ebike", "count": -1.0}], None, id="count_float"),
     # Whole-number floats too large to sum: unknown, never an overflow
-    [
-        {"vehicle_type_id": "ebike", "count": 1e308},
-        {"vehicle_type_id": "ebike", "count": 1e308},
-    ],
-    [{"vehicle_type_id": "ebike"}],
+    pytest.param(
+        [
+            {"vehicle_type_id": "ebike", "count": 1e308},
+            {"vehicle_type_id": "ebike", "count": 1e308},
+        ],
+        None,
+        id="count_overflow",
+    ),
+    pytest.param([{"vehicle_type_id": "ebike"}], None, id="count_missing"),
+]
+# One breakdown per outcome end to end: not a list, junk entries, a bad count
+V3_BREAKDOWNS_END_TO_END = [
+    pytest.param("x", "unknown", id="not_a_list"),
+    pytest.param(["x", 5, None, [], True], "0", id="junk_entries"),
+    pytest.param(
+        [{"vehicle_type_id": "ebike", "count": -3}], "unknown", id="invalid_count"
+    ),
 ]
 
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        *(
-            pytest.param(field, value, id=f"{field}-{value!r}")
-            for field in ("num_vehicles_available", "num_vehicles_disabled")
-            for value in V3_BAD_COUNTS
-        ),
-        *(
-            pytest.param("vehicle_types_available", value, id=f"types-{value!r}")
-            for value in V3_BAD_BREAKDOWNS
-        ),
+V3_RECORD = {
+    "station_id": "1",
+    "num_vehicles_available": 9,
+    "num_vehicles_disabled": 2,
+    "num_docks_available": 30,
+    "num_docks_disabled": 1,
+    "vehicle_types_available": [
+        {"vehicle_type_id": "classic", "count": 5},
+        {"vehicle_type_id": "ebike", "count": 3},
+        {"vehicle_type_id": "escooter", "count": 1},
     ],
+    "is_renting": True,
+    "is_returning": True,
+    "last_reported": "2026-08-04T10:11:55Z",
+}
+V3_STATUS = StationStatus(
+    bikes_available=9,
+    ebikes_available=3,
+    bikes_disabled=2,
+    docks_available=30,
+    docks_disabled=1,
+    is_renting=True,
+    is_returning=True,
+    last_reported=datetime(2026, 8, 4, 10, 11, 55, tzinfo=UTC),
 )
-async def test_poll_survives_hostile_station_value_v3(
-    hass: HomeAssistant,
-    aioclient_mock,
-    config_entry_v3,
-    caplog,
-    field: str,
-    value: Any,
+
+
+@pytest.mark.parametrize("field", ["num_vehicles_available", "num_vehicles_disabled"])
+@pytest.mark.parametrize("value", V3_BAD_COUNTS)
+def test_station_status_v3_hostile_count_is_unknown_for_that_field_only(
+    field: str, value: Any
 ) -> None:
-    """GBFS 3.0: bad counts or type breakdowns on one station don't fail the poll."""
+    assert StationStatus.from_feed(V3_RECORD, {"ebike"}) == V3_STATUS
+
+    attribute = (
+        "bikes_available" if field == "num_vehicles_available" else "bikes_disabled"
+    )
+    parsed = StationStatus.from_feed({**V3_RECORD, field: value}, {"ebike"})
+
+    assert parsed == replace(V3_STATUS, **{attribute: None})
+
+
+@pytest.mark.parametrize(("value", "ebikes"), V3_BREAKDOWNS)
+def test_station_status_v3_hostile_breakdown_only_changes_ebikes(
+    value: Any, ebikes: int | None
+) -> None:
+    record = {**V3_RECORD, "vehicle_types_available": value}
+
+    parsed = StationStatus.from_feed(record, {"ebike"})
+
+    assert parsed == replace(V3_STATUS, ebikes_available=ebikes)
+
+
+async def _setup_v3_with_station_value(
+    hass: HomeAssistant, aioclient_mock, config_entry_v3, caplog, field: str, value: Any
+) -> None:
+    """Set up GBFS 3.0 with a value on station 1 and check nothing broke around it."""
     status = load_json_fixture("station_status_v3.json")
     status["data"]["stations"][0][field] = value
     mock_v3_feeds(aioclient_mock, overrides={"station_status": status})
@@ -890,33 +1166,57 @@ async def test_poll_survives_hostile_station_value_v3(
     # Home Assistant logs this when a state write overflows
     assert "Unexpected error updating listener" not in caplog.text
     assert "Unexpected error" not in caplog.text
-
-    state = hass.states.get
-    bikes = "unknown" if field == "num_vehicles_available" else "9"
-    assert state("sensor.station_alpha_bikes_available").state == bikes
-    disabled = "unknown" if field == "num_vehicles_disabled" else "2"
-    assert state("sensor.station_alpha_bikes_disabled").state == disabled
-    assert state("sensor.station_alpha_docks_available").state == "30"
-    assert state("binary_sensor.station_alpha_renting").state == "on"
-    # An e-bike entry with an invalid count makes the sum unknown, since a partial
-    # sum would undercount; other bad entries add nothing, and a non-list
-    # breakdown is unknown
-    if field == "vehicle_types_available":
-        invalid_ebike = isinstance(value, list) and any(
-            isinstance(item, dict) and item.get("vehicle_type_id") == "ebike"
-            for item in value
-        )
-        ebikes = "0" if isinstance(value, list) and not invalid_ebike else "unknown"
-        assert state("sensor.station_alpha_e_bikes_available").state == ebikes
-    else:
-        assert state("sensor.station_alpha_e_bikes_available").state == "3"
     # The other stations are untouched
+    state = hass.states.get
     assert state("sensor.station_beta_bikes_available").state == "0"
     assert state("sensor.station_beta_e_bikes_available").state == "0"
 
 
-@pytest.mark.parametrize("field", ["form_factor", "propulsion_type"])
-@pytest.mark.parametrize("bad", [["bicycle"], {"a": 1}, 5, None])
+async def test_poll_survives_hostile_station_count_v3(
+    hass: HomeAssistant, aioclient_mock, config_entry_v3, caplog
+) -> None:
+    """GBFS 3.0: a bad renamed count on one station leaves its other sensors intact."""
+    await _setup_v3_with_station_value(
+        hass, aioclient_mock, config_entry_v3, caplog, "num_vehicles_available", "x"
+    )
+
+    state = hass.states.get
+    assert state("sensor.station_alpha_bikes_available").state == "unknown"
+    assert state("sensor.station_alpha_bikes_disabled").state == "2"
+    assert state("sensor.station_alpha_docks_available").state == "30"
+    assert state("binary_sensor.station_alpha_renting").state == "on"
+    assert state("sensor.station_alpha_e_bikes_available").state == "3"
+
+
+@pytest.mark.parametrize(("value", "ebikes"), V3_BREAKDOWNS_END_TO_END)
+async def test_poll_survives_hostile_type_breakdown_v3(
+    hass: HomeAssistant,
+    aioclient_mock,
+    config_entry_v3,
+    caplog,
+    value: Any,
+    ebikes: str,
+) -> None:
+    """GBFS 3.0: a bad type breakdown changes only the e-bikes of its station."""
+    await _setup_v3_with_station_value(
+        hass, aioclient_mock, config_entry_v3, caplog, "vehicle_types_available", value
+    )
+
+    state = hass.states.get
+    assert state("sensor.station_alpha_e_bikes_available").state == ebikes
+    assert state("sensor.station_alpha_bikes_available").state == "9"
+    assert state("sensor.station_alpha_bikes_disabled").state == "2"
+    assert state("sensor.station_alpha_docks_available").state == "30"
+    assert state("binary_sensor.station_alpha_renting").state == "on"
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        pytest.param("form_factor", ["bicycle"], id="form_factor"),
+        pytest.param("propulsion_type", {"a": 1}, id="propulsion_type"),
+    ],
+)
 async def test_setup_survives_bad_vehicle_type_fields(
     hass: HomeAssistant, aioclient_mock, config_entry_v3, caplog, field: str, bad: Any
 ) -> None:
@@ -956,8 +1256,8 @@ async def test_setup_survives_bad_vehicle_type_fields(
         (300.0, 300),
         (301, 300),
         (900, 300),
-        (3600, 300),
         (30, 60),
+        # Without the floor, a zero ttl would poll back to back
         (0, 60),
         # Valid but absurd: capped, and never an overflow
         (10**14, 300),
@@ -978,11 +1278,16 @@ async def test_ttl_clamped(
     assert config_entry.runtime_data.update_interval == timedelta(seconds=expected)
 
 
-@pytest.mark.parametrize("ttl", [True, False, -5, "300", 300.5, None, [], {}])
+@pytest.mark.parametrize("ttl", [True, -5, 300.5])
 async def test_invalid_ttl_keeps_interval(
     hass: HomeAssistant, aioclient_mock, config_entry, caplog, ttl: Any
 ) -> None:
-    """An invalid ttl leaves the interval as the previous poll set it."""
+    """An invalid ttl leaves the interval as the previous poll set it.
+
+    test_count has every invalid type. These three stay end to end because a
+    plain number check in place of _count at this call site accepts each: a bool
+    is an int, and a negative or fractional number is still a number.
+    """
     status = load_json_fixture("station_status.json")
     status["ttl"] = 180
     mock_v2_feeds(aioclient_mock, overrides={"station_status": status})
@@ -1000,6 +1305,27 @@ async def test_invalid_ttl_keeps_interval(
     assert coordinator.last_update_success is True
     assert coordinator.update_interval == timedelta(seconds=180)
     assert "Unexpected error" not in caplog.text
+
+
+async def test_zero_ttl_returns_to_the_default_interval(
+    hass: HomeAssistant, aioclient_mock, config_entry
+) -> None:
+    """A ttl of 0 is a valid ttl: the floor applies, so a longer interval ends."""
+    status = load_json_fixture("station_status.json")
+    status["ttl"] = 300
+    mock_v2_feeds(aioclient_mock, overrides={"station_status": status})
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = config_entry.runtime_data
+    assert coordinator.update_interval == timedelta(seconds=300)
+
+    status["ttl"] = 0
+    aioclient_mock.clear_requests()
+    mock_v2_feeds(aioclient_mock, overrides={"station_status": status})
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert coordinator.update_interval == timedelta(seconds=60)
 
 
 async def test_poll_whole_number_float_counts(

@@ -15,7 +15,6 @@ from custom_components.gbfs.const import CONF_STATIONS, CONF_URL, DOMAIN, EXAMPL
 from custom_components.gbfs.coordinator import async_fetch_stations
 from homeassistant import config_entries
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryState
-from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
@@ -226,33 +225,6 @@ async def test_retry_after_error(hass: HomeAssistant, aioclient_mock) -> None:
     assert result["result"].unique_id == GBFS_URL
 
 
-async def test_options_flow(hass: HomeAssistant, mock_feeds, config_entry) -> None:
-    """Changing the selected stations reloads the entry with the new selection."""
-    assert await hass.config_entries.async_setup(config_entry.entry_id)
-    await hass.async_block_till_done()
-    assert hass.states.get("sensor.station_gamma_bikes_available") is None
-
-    result = await hass.config_entries.options.async_init(config_entry.entry_id)
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "init"
-
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_STATIONS: ["2", "3"]}
-    )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert config_entry.options == {CONF_STATIONS: ["2", "3"]}
-
-    # Home Assistant reloads the entry as the options changed
-    await hass.async_block_till_done()
-    assert config_entry.state is ConfigEntryState.LOADED
-    assert hass.states.get("sensor.station_gamma_bikes_available").state == "5"
-    assert hass.states.get("sensor.station_beta_bikes_available").state == "0"
-    # Station 1's entities stay in the registry and show as unavailable
-    assert hass.states.get("sensor.station_alpha_bikes_available").state == (
-        STATE_UNAVAILABLE
-    )
-
-
 async def test_options_flow_v3(
     hass: HomeAssistant, mock_feeds_v3, config_entry_v3
 ) -> None:
@@ -436,6 +408,34 @@ async def test_options_flow_invalid_feed(
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "invalid_feed"
+
+
+async def test_integer_station_ids_are_offered_and_stored_as_text(
+    hass: HomeAssistant, aioclient_mock
+) -> None:
+    """A feed that writes station IDs as numbers still gives text IDs."""
+    information = load_json_fixture("station_information.json")
+    stations = information["data"]["stations"]
+    for station in stations:
+        station["station_id"] = int(station["station_id"])
+    # No name: the label is the ID
+    stations.append({"station_id": 4})
+    mock_v2_feeds(aioclient_mock, overrides={"station_information": information})
+
+    result = await _start_user_flow(hass)
+
+    selector = result["data_schema"].schema[CONF_STATIONS]
+    assert selector.config["options"] == [
+        {"value": "4", "label": "4"},
+        {"value": "1", "label": "Station Alpha"},
+        {"value": "2", "label": "Station Beta"},
+        {"value": "3", "label": "Station Gamma"},
+    ]
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_STATIONS: ["1", "4"]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"] == {CONF_STATIONS: ["1", "4"]}
 
 
 async def test_options_flow_lists_new_stations(

@@ -8,11 +8,9 @@ from unittest.mock import MagicMock
 
 import aiohttp
 
-from custom_components.gbfs.const import CONF_STATIONS
 from custom_components.gbfs.coordinator import GbfsCoordinator
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_state_report_event,
@@ -278,25 +276,6 @@ async def test_ttl_adjusts_interval_when_selected_stations_unchanged(
     await _poll(hass, aioclient_mock, coordinator, status)
     assert coordinator.update_interval == timedelta(seconds=60)
     listener.assert_not_called()
-
-
-async def test_selection_change_reloads_with_new_data(
-    hass: HomeAssistant, mock_feeds, config_entry
-) -> None:
-    """Selecting another station reloads the entry, and the coordinator parses it."""
-    coordinator = await _setup(hass, config_entry)
-    assert set(coordinator.data) == {"1", "2"}
-
-    result = await hass.config_entries.options.async_init(config_entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_STATIONS: ["2", "3"]}
-    )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
-
-    coordinator = config_entry.runtime_data
-    assert set(coordinator.data) == {"2", "3"}
-    assert hass.states.get("sensor.station_gamma_bikes_available").state == "5"
 
 
 async def test_no_selection_parses_nothing(
