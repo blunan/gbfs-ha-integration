@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.1](https://github.com/blunan/gbfs-ha-integration/compare/v0.2.0...v0.2.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* cap feed responses at 32 MiB and ignore unsafe charsets ([#41](https://github.com/blunan/gbfs-ha-integration/issues/41)) ([45b3151](https://github.com/blunan/gbfs-ha-integration/commit/45b31514ef084639dfc478e3f605101135b57ce4))
+* open the options flow when the entry isn't loaded ([#36](https://github.com/blunan/gbfs-ha-integration/issues/36)) ([4f8a6c0](https://github.com/blunan/gbfs-ha-integration/commit/4f8a6c0d89809455172a2fbcc6335f932c952a1d))
+* poll station_status at least every 5 minutes ([#40](https://github.com/blunan/gbfs-ha-integration/issues/40)) ([2096770](https://github.com/blunan/gbfs-ha-integration/commit/2096770b94c20c718e692cf3a3b5d80b1d7b768c))
+* skip malformed station values instead of failing the poll ([#38](https://github.com/blunan/gbfs-ha-integration/issues/38)) ([65933df](https://github.com/blunan/gbfs-ha-integration/commit/65933df9659845b6f1e28914dd90828fbcfe6cd8))
+* validate feed URLs and keep credentials out of logs ([#39](https://github.com/blunan/gbfs-ha-integration/issues/39)) ([f8f3658](https://github.com/blunan/gbfs-ha-integration/commit/f8f36589fe4680e4119da5122ebff8b27d71570c))
+
+
+### Performance Improvements
+
+* update entities only when the selected stations change ([#42](https://github.com/blunan/gbfs-ha-integration/issues/42)) ([641bc36](https://github.com/blunan/gbfs-ha-integration/commit/641bc364dcf2306b4db94902c32607c883023a3b))
+
 ## [0.2.0](https://github.com/blunan/gbfs-ha-integration/compare/v0.1.0...v0.2.0) (2026-11-03)
 
 - Support GBFS 3.0 feeds: renamed vehicle counts, RFC 3339 timestamps, and station and system names translated into Home Assistant's language ([#10](https://github.com/blunan/gbfs-ha-integration/pull/10)).
