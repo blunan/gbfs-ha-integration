@@ -1,0 +1,1605 @@
+[
+  {
+    "name": "HELLO CYCLING",
+    "discovery_url": "https://api-public.odpt.org/api/v4/gbfs/hellocycling/gbfs.json",
+    "gbfs": {
+      "ttl": 60,
+      "data": {
+        "ja": {
+          "feeds": [
+            {
+              "url": "https://api-public.odpt.org/api/v4/gbfs/hellocycling/system_information.json",
+              "name": "system_information"
+            },
+            {
+              "url": "https://api-public.odpt.org/api/v4/gbfs/hellocycling/station_information.json",
+              "name": "station_information"
+            },
+            {
+              "url": "https://api-public.odpt.org/api/v4/gbfs/hellocycling/vehicle_types.json",
+              "name": "vehicle_types"
+            },
+            {
+              "url": "https://api-public.odpt.org/api/v4/gbfs/hellocycling/station_status.json",
+              "name": "station_status"
+            }
+          ]
+        }
+      },
+      "version": "2.3",
+      "last_updated": 1796771448
+    }
+  },
+  {
+    "name": "Voi Paris",
+    "discovery_url": "https://api.voiapp.io/gbfs/fr/6bb6b5dc-1cda-4da7-9216-d3023a0bc54a/v2/352/gbfs.json",
+    "gbfs": {
+      "last_updated": 1676021400,
+      "ttl": 86400,
+      "version": "2.3",
+      "data": {
+        "en": {
+          "feeds": [
+            {
+              "name": "system_information",
+              "url": "https://api.voiapp.io/gbfs/fr/6bb6b5dc-1cda-4da7-9216-d3023a0bc54a/v2/352/system_information.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://api.voiapp.io/gbfs/fr/6bb6b5dc-1cda-4da7-9216-d3023a0bc54a/v2/352/vehicle_types.json"
+            },
+            {
+              "name": "gbfs",
+              "url": "https://api.voiapp.io/gbfs/fr/6bb6b5dc-1cda-4da7-9216-d3023a0bc54a/v2/352/gbfs.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://api.voiapp.io/gbfs/fr/6bb6b5dc-1cda-4da7-9216-d3023a0bc54a/v2/352/gbfs_versions.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://api.voiapp.io/gbfs/fr/6bb6b5dc-1cda-4da7-9216-d3023a0bc54a/v2/352/system_alerts.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://api.voiapp.io/gbfs/fr/6bb6b5dc-1cda-4da7-9216-d3023a0bc54a/v2/352/system_pricing_plans.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://api.voiapp.io/gbfs/fr/6bb6b5dc-1cda-4da7-9216-d3023a0bc54a/v2/352/system_regions.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://api.voiapp.io/gbfs/fr/6bb6b5dc-1cda-4da7-9216-d3023a0bc54a/v2/352/free_bike_status.json"
+            },
+            {
+              "name": "geofencing_zones",
+              "url": "https://api.voiapp.io/gbfs/fr/6bb6b5dc-1cda-4da7-9216-d3023a0bc54a/v2/352/geofencing_zones.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://api.voiapp.io/gbfs/fr/6bb6b5dc-1cda-4da7-9216-d3023a0bc54a/v2/352/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://api.voiapp.io/gbfs/fr/6bb6b5dc-1cda-4da7-9216-d3023a0bc54a/v2/352/station_status.json"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "Dott Paris",
+    "discovery_url": "https://gbfs.api.ridedott.com/public/v2/paris/gbfs.json",
+    "gbfs": {
+      "data": {
+        "en": {
+          "feeds": [
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.api.ridedott.com/public/v2/gbfs_versions.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.api.ridedott.com/public/v2/paris/free_bike_status.json"
+            },
+            {
+              "name": "geofencing_zones",
+              "url": "https://gbfs.api.ridedott.com/public/v2/paris/geofencing_zones.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.api.ridedott.com/public/v2/paris/system_information.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.api.ridedott.com/public/v2/paris/system_pricing_plans.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.api.ridedott.com/public/v2/paris/vehicle_types.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.api.ridedott.com/public/v2/paris/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.api.ridedott.com/public/v2/paris/station_status.json"
+            }
+          ]
+        }
+      },
+      "last_updated": 1796771521,
+      "ttl": 0,
+      "version": "2.3"
+    }
+  },
+  {
+    "name": "Lime Paris",
+    "discovery_url": "https://data.lime.bike/api/partners/v2/gbfs/paris/gbfs.json",
+    "gbfs": {
+      "last_updated": 1796771696,
+      "ttl": 0,
+      "version": "2.2",
+      "data": {
+        "en": {
+          "feeds": [
+            {
+              "name": "system_information",
+              "url": "https://data.lime.bike/api/partners/v2/gbfs/paris/system_information"
+            },
+            {
+              "name": "station_information",
+              "url": "https://data.lime.bike/api/partners/v2/gbfs/paris/station_information"
+            },
+            {
+              "name": "station_status",
+              "url": "https://data.lime.bike/api/partners/v2/gbfs/paris/station_status"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://data.lime.bike/api/partners/v2/gbfs/paris/free_bike_status"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://data.lime.bike/api/partners/v2/gbfs/paris/vehicle_types"
+            },
+            {
+              "name": "geofencing_zones",
+              "url": "https://data.lime.bike/api/partners/v2/gbfs/paris/geofencing_zones"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://data.lime.bike/api/partners/v2/gbfs/paris/gbfs_versions"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "Bird Barcelona",
+    "discovery_url": "https://mds.bird.co/gbfs/v2/public/barcelona/gbfs.json",
+    "gbfs": {
+      "version": "2.3",
+      "data": {
+        "en": {
+          "feeds": [
+            {
+              "name": "free_bike_status",
+              "url": "https://mds.bird.co/gbfs/v2/public/barcelona/free_bike_status.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://mds.bird.co/gbfs/v2/public/barcelona/gbfs_versions.json"
+            },
+            {
+              "name": "geofencing_zones",
+              "url": "https://mds.bird.co/gbfs/v2/public/barcelona/geofencing_zones.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://mds.bird.co/gbfs/v2/public/barcelona/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://mds.bird.co/gbfs/v2/public/barcelona/station_status.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://mds.bird.co/gbfs/v2/public/barcelona/system_information.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://mds.bird.co/gbfs/v2/public/barcelona/system_pricing_plans.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://mds.bird.co/gbfs/v2/public/barcelona/system_regions.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://mds.bird.co/gbfs/v2/public/barcelona/vehicle_types.json"
+            }
+          ]
+        }
+      },
+      "last_updated": 1796771696,
+      "ttl": 60
+    }
+  },
+  {
+    "name": "sharedmobility.ch",
+    "discovery_url": "https://www.sharedmobility.ch/gbfs.json",
+    "gbfs": {
+      "last_updated": 1796771701,
+      "ttl": 60,
+      "version": "2.0",
+      "data": {
+        "en": {
+          "feeds": [
+            {
+              "name": "providers",
+              "url": "https://www.sharedmobility.ch/providers.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://www.sharedmobility.ch/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://www.sharedmobility.ch/station_information.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://www.sharedmobility.ch/free_bike_status.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://www.sharedmobility.ch/station_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://www.sharedmobility.ch/system_hours.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://www.sharedmobility.ch/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://www.sharedmobility.ch/system_pricing_plans.json"
+            },
+            {
+              "name": "geofencing_zones",
+              "url": "https://www.uvek-gis.admin.ch/BFE/disharing/geofences/geofencing_zones.json"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "docomo bike share service",
+    "discovery_url": "https://api-public.odpt.org/api/v4/gbfs/docomo-cycle/gbfs.json",
+    "gbfs": {
+      "ttl": 60,
+      "data": {
+        "ja": {
+          "feeds": [
+            {
+              "url": "https://api-public.odpt.org/api/v4/gbfs/docomo-cycle/gbfs.json",
+              "name": "gbfs"
+            },
+            {
+              "url": "https://api-public.odpt.org/api/v4/gbfs/docomo-cycle/system_information.json",
+              "name": "system_information"
+            },
+            {
+              "url": "https://api-public.odpt.org/api/v4/gbfs/docomo-cycle/station_information.json",
+              "name": "station_information"
+            },
+            {
+              "url": "https://api-public.odpt.org/api/v4/gbfs/docomo-cycle/station_status.json",
+              "name": "station_status"
+            }
+          ]
+        }
+      },
+      "version": "2.3",
+      "last_updated": 1796771646
+    }
+  },
+  {
+    "name": "Donkey Republic Copenhagen",
+    "discovery_url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/gbfs.json",
+    "gbfs": {
+      "ttl": 60,
+      "last_updated": "2026-12-08T23:14:20Z",
+      "data": {
+        "feeds": [
+          {
+            "name": "system_information",
+            "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/system_information.json"
+          },
+          {
+            "name": "station_information",
+            "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/station_information.json"
+          },
+          {
+            "name": "station_status",
+            "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/station_status.json"
+          },
+          {
+            "name": "system_regions",
+            "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/system_regions.json"
+          },
+          {
+            "name": "system_pricing_plans",
+            "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/system_pricing_plans.json"
+          },
+          {
+            "name": "vehicle_status",
+            "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/vehicle_status.json"
+          },
+          {
+            "name": "gbfs_versions",
+            "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/gbfs_versions.json"
+          },
+          {
+            "name": "vehicle_types",
+            "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/vehicle_types.json"
+          }
+        ]
+      },
+      "version": "3.0"
+    }
+  },
+  {
+    "name": "Citi Bike",
+    "discovery_url": "https://gbfs.citibikenyc.com/gbfs/2.3/gbfs.json",
+    "gbfs": {
+      "data": {
+        "en": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/gbfs.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/en/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/en/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/en/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/en/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/en/system_hours.json"
+            },
+            {
+              "name": "system_calendar",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/en/system_calendar.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/en/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/en/system_pricing_plans.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/en/system_alerts.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/en/gbfs_versions.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/en/vehicle_types.json"
+            }
+          ]
+        },
+        "fr": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/gbfs.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/fr/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/fr/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/fr/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/fr/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/fr/system_hours.json"
+            },
+            {
+              "name": "system_calendar",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/fr/system_calendar.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/fr/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/fr/system_pricing_plans.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/fr/system_alerts.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/fr/gbfs_versions.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/fr/vehicle_types.json"
+            }
+          ]
+        },
+        "es": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/gbfs.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/es/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/es/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/es/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/es/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/es/system_hours.json"
+            },
+            {
+              "name": "system_calendar",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/es/system_calendar.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/es/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/es/system_pricing_plans.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/es/system_alerts.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/es/gbfs_versions.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/bkn/es/vehicle_types.json"
+            }
+          ]
+        }
+      },
+      "last_updated": 1796771656,
+      "ttl": 60,
+      "version": "2.3"
+    }
+  },
+  {
+    "name": "Divvy",
+    "discovery_url": "https://gbfs.divvybikes.com/gbfs/2.3/gbfs.json",
+    "gbfs": {
+      "data": {
+        "en": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/gbfs.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/en/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/en/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/en/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/en/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/en/system_hours.json"
+            },
+            {
+              "name": "system_calendar",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/en/system_calendar.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/en/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/en/system_pricing_plans.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/en/system_alerts.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/en/gbfs_versions.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/en/vehicle_types.json"
+            }
+          ]
+        },
+        "fr": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/gbfs.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/fr/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/fr/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/fr/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/fr/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/fr/system_hours.json"
+            },
+            {
+              "name": "system_calendar",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/fr/system_calendar.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/fr/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/fr/system_pricing_plans.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/fr/system_alerts.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/fr/gbfs_versions.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/fr/vehicle_types.json"
+            }
+          ]
+        },
+        "es": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/gbfs.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/es/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/es/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/es/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/es/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/es/system_hours.json"
+            },
+            {
+              "name": "system_calendar",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/es/system_calendar.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/es/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/es/system_pricing_plans.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/es/system_alerts.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/es/gbfs_versions.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/chi/es/vehicle_types.json"
+            }
+          ]
+        }
+      },
+      "last_updated": 1796771590,
+      "ttl": 60,
+      "version": "2.3"
+    }
+  },
+  {
+    "name": "Capital Bike Share",
+    "discovery_url": "https://gbfs.capitalbikeshare.com/gbfs/2.3/gbfs.json",
+    "gbfs": {
+      "data": {
+        "en": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/gbfs.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/system_hours.json"
+            },
+            {
+              "name": "system_calendar",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/system_calendar.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/system_pricing_plans.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/system_alerts.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/gbfs_versions.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/vehicle_types.json"
+            }
+          ]
+        },
+        "fr": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/gbfs.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/fr/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/fr/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/fr/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/fr/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/fr/system_hours.json"
+            },
+            {
+              "name": "system_calendar",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/fr/system_calendar.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/fr/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/fr/system_pricing_plans.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/fr/system_alerts.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/fr/gbfs_versions.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/fr/vehicle_types.json"
+            }
+          ]
+        },
+        "es": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/gbfs.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/es/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/es/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/es/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/es/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/es/system_hours.json"
+            },
+            {
+              "name": "system_calendar",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/es/system_calendar.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/es/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/es/system_pricing_plans.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/es/system_alerts.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/es/gbfs_versions.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.lyft.com/gbfs/2.3/dca-cabi/es/vehicle_types.json"
+            }
+          ]
+        }
+      },
+      "last_updated": 1796771696,
+      "ttl": 60,
+      "version": "2.3"
+    }
+  },
+  {
+    "name": "Blue Bikes",
+    "discovery_url": "https://gbfs.bluebikes.com/gbfs/gbfs.json",
+    "gbfs": {
+      "data": {
+        "en": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/gbfs.json"
+            },
+            {
+              "name": "ebikes_at_stations",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/en/ebikes_at_stations.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/en/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/en/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/en/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/en/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/en/system_hours.json"
+            },
+            {
+              "name": "system_calendar",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/en/system_calendar.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/en/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/en/system_pricing_plans.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/en/system_alerts.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/en/gbfs_versions.json"
+            }
+          ]
+        },
+        "fr": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/gbfs.json"
+            },
+            {
+              "name": "ebikes_at_stations",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/fr/ebikes_at_stations.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/fr/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/fr/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/fr/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/fr/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/fr/system_hours.json"
+            },
+            {
+              "name": "system_calendar",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/fr/system_calendar.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/fr/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/fr/system_pricing_plans.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/fr/system_alerts.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/fr/gbfs_versions.json"
+            }
+          ]
+        },
+        "es": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/gbfs.json"
+            },
+            {
+              "name": "ebikes_at_stations",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/es/ebikes_at_stations.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/es/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/es/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/es/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/es/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/es/system_hours.json"
+            },
+            {
+              "name": "system_calendar",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/es/system_calendar.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/es/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/es/system_pricing_plans.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/es/system_alerts.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.lyft.com/gbfs/1.1/bos/es/gbfs_versions.json"
+            }
+          ]
+        }
+      },
+      "last_updated": 1796771698,
+      "ttl": 60,
+      "version": "1.1"
+    }
+  },
+  {
+    "name": "Ecobici",
+    "discovery_url": "https://gbfs.mex.lyftbikes.com/gbfs/gbfs.json",
+    "gbfs": {
+      "last_updated": 1796771697,
+      "ttl": 10,
+      "data": {
+        "en": {
+          "feeds": [
+            {
+              "name": "system_information",
+              "url": "https://gbfs.mex.lyftbikes.com/gbfs/en/system_information.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.mex.lyftbikes.com/gbfs/en/free_bike_status.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.mex.lyftbikes.com/gbfs/en/station_status.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.mex.lyftbikes.com/gbfs/en/station_information.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.mex.lyftbikes.com/gbfs/en/system_alerts.json"
+            }
+          ]
+        },
+        "es": {
+          "feeds": [
+            {
+              "name": "system_information",
+              "url": "https://gbfs.mex.lyftbikes.com/gbfs/es/system_information.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.mex.lyftbikes.com/gbfs/es/free_bike_status.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.mex.lyftbikes.com/gbfs/es/station_status.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.mex.lyftbikes.com/gbfs/es/station_information.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "https://gbfs.mex.lyftbikes.com/gbfs/es/system_alerts.json"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "Call a Bike",
+    "discovery_url": "https://api.mobidata-bw.de/sharing/gbfs/v3/callabike/gbfs",
+    "gbfs": {
+      "last_updated": "2026-12-08T10:06:46Z",
+      "ttl": 86400,
+      "version": "3.0",
+      "data": {
+        "feeds": [
+          {
+            "name": "gbfs",
+            "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/callabike/gbfs"
+          },
+          {
+            "name": "system_information",
+            "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/callabike/system_information"
+          },
+          {
+            "name": "vehicle_types",
+            "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/callabike/vehicle_types"
+          },
+          {
+            "name": "station_information",
+            "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/callabike/station_information"
+          },
+          {
+            "name": "station_status",
+            "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/callabike/station_status"
+          },
+          {
+            "name": "vehicle_status",
+            "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/callabike/vehicle_status"
+          },
+          {
+            "name": "system_pricing_plans",
+            "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/callabike/system_pricing_plans"
+          },
+          {
+            "name": "geofencing_zones",
+            "url": "https://api.mobidata-bw.de/sharing/gbfs/v3/callabike/geofencing_zones"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "Vélib' Metropole",
+    "discovery_url": "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/gbfs.json",
+    "gbfs": {
+      "lastUpdatedOther": 1796771656,
+      "ttl": 3600,
+      "data": {
+        "en": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/gbfs.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/station_status.json"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "Bike Share Toronto",
+    "discovery_url": "https://toronto.publicbikesystem.net/customer/gbfs/v3.0/gbfs.json",
+    "gbfs": {
+      "last_updated": "2026-12-08T23:15:07Z",
+      "ttl": 10,
+      "data": {
+        "feeds": [
+          {
+            "name": "gbfs_versions",
+            "url": "https://toronto.publicbikesystem.net/customer/gbfs/v3.0/gbfs_versions"
+          },
+          {
+            "name": "geofencing_zones",
+            "url": "https://toronto.publicbikesystem.net/customer/gbfs/v3.0/geofencing_zones"
+          },
+          {
+            "name": "station_information",
+            "url": "https://toronto.publicbikesystem.net/customer/gbfs/v3.0/station_information"
+          },
+          {
+            "name": "station_status",
+            "url": "https://toronto.publicbikesystem.net/customer/gbfs/v3.0/station_status"
+          },
+          {
+            "name": "system_information",
+            "url": "https://toronto.publicbikesystem.net/customer/gbfs/v3.0/system_information"
+          },
+          {
+            "name": "system_pricing_plans",
+            "url": "https://toronto.publicbikesystem.net/customer/gbfs/v3.0/system_pricing_plans"
+          },
+          {
+            "name": "system_regions",
+            "url": "https://toronto.publicbikesystem.net/customer/gbfs/v3.0/system_regions"
+          },
+          {
+            "name": "vehicle_types",
+            "url": "https://toronto.publicbikesystem.net/customer/gbfs/v3.0/vehicle_types"
+          }
+        ]
+      },
+      "version": "3.0"
+    }
+  },
+  {
+    "name": "Bicing",
+    "discovery_url": "https://barcelona.publicbikesystem.net/customer/gbfs/v3.0/gbfs.json",
+    "gbfs": {
+      "last_updated": "2026-12-08T23:15:08Z",
+      "ttl": 0,
+      "data": {
+        "feeds": [
+          {
+            "name": "gbfs_versions",
+            "url": "https://barcelona.publicbikesystem.net/customer/gbfs/v3.0/gbfs_versions"
+          },
+          {
+            "name": "geofencing_zones",
+            "url": "https://barcelona.publicbikesystem.net/customer/gbfs/v3.0/geofencing_zones"
+          },
+          {
+            "name": "station_information",
+            "url": "https://barcelona.publicbikesystem.net/customer/gbfs/v3.0/station_information"
+          },
+          {
+            "name": "station_status",
+            "url": "https://barcelona.publicbikesystem.net/customer/gbfs/v3.0/station_status"
+          },
+          {
+            "name": "system_information",
+            "url": "https://barcelona.publicbikesystem.net/customer/gbfs/v3.0/system_information"
+          },
+          {
+            "name": "system_pricing_plans",
+            "url": "https://barcelona.publicbikesystem.net/customer/gbfs/v3.0/system_pricing_plans"
+          },
+          {
+            "name": "system_regions",
+            "url": "https://barcelona.publicbikesystem.net/customer/gbfs/v3.0/system_regions"
+          },
+          {
+            "name": "vehicle_types",
+            "url": "https://barcelona.publicbikesystem.net/customer/gbfs/v3.0/vehicle_types"
+          }
+        ]
+      },
+      "version": "3.0"
+    }
+  },
+  {
+    "name": "bicimad",
+    "discovery_url": "https://madrid.publicbikesystem.net/customer/gbfs/v3.0/gbfs.json",
+    "gbfs": {
+      "last_updated": "2026-12-08T23:15:08Z",
+      "ttl": 15,
+      "data": {
+        "feeds": [
+          {
+            "name": "gbfs_versions",
+            "url": "https://madrid.publicbikesystem.net/customer/gbfs/v3.0/gbfs_versions"
+          },
+          {
+            "name": "geofencing_zones",
+            "url": "https://madrid.publicbikesystem.net/customer/gbfs/v3.0/geofencing_zones"
+          },
+          {
+            "name": "station_information",
+            "url": "https://madrid.publicbikesystem.net/customer/gbfs/v3.0/station_information"
+          },
+          {
+            "name": "station_status",
+            "url": "https://madrid.publicbikesystem.net/customer/gbfs/v3.0/station_status"
+          },
+          {
+            "name": "system_information",
+            "url": "https://madrid.publicbikesystem.net/customer/gbfs/v3.0/system_information"
+          },
+          {
+            "name": "system_pricing_plans",
+            "url": "https://madrid.publicbikesystem.net/customer/gbfs/v3.0/system_pricing_plans"
+          },
+          {
+            "name": "system_regions",
+            "url": "https://madrid.publicbikesystem.net/customer/gbfs/v3.0/system_regions"
+          },
+          {
+            "name": "vehicle_types",
+            "url": "https://madrid.publicbikesystem.net/customer/gbfs/v3.0/vehicle_types"
+          }
+        ]
+      },
+      "version": "3.0"
+    }
+  },
+  {
+    "name": "Bike Itaú - Rio",
+    "discovery_url": "https://riodejaneiro.publicbikesystem.net/customer/gbfs/v3.0/gbfs.json",
+    "gbfs": {
+      "last_updated": "2026-12-08T23:15:09Z",
+      "ttl": 30,
+      "data": {
+        "feeds": [
+          {
+            "name": "gbfs_versions",
+            "url": "https://riodejaneiro.publicbikesystem.net/customer/gbfs/v3.0/gbfs_versions"
+          },
+          {
+            "name": "geofencing_zones",
+            "url": "https://riodejaneiro.publicbikesystem.net/customer/gbfs/v3.0/geofencing_zones"
+          },
+          {
+            "name": "station_information",
+            "url": "https://riodejaneiro.publicbikesystem.net/customer/gbfs/v3.0/station_information"
+          },
+          {
+            "name": "station_status",
+            "url": "https://riodejaneiro.publicbikesystem.net/customer/gbfs/v3.0/station_status"
+          },
+          {
+            "name": "system_information",
+            "url": "https://riodejaneiro.publicbikesystem.net/customer/gbfs/v3.0/system_information"
+          },
+          {
+            "name": "system_pricing_plans",
+            "url": "https://riodejaneiro.publicbikesystem.net/customer/gbfs/v3.0/system_pricing_plans"
+          },
+          {
+            "name": "system_regions",
+            "url": "https://riodejaneiro.publicbikesystem.net/customer/gbfs/v3.0/system_regions"
+          },
+          {
+            "name": "vehicle_types",
+            "url": "https://riodejaneiro.publicbikesystem.net/customer/gbfs/v3.0/vehicle_types"
+          }
+        ]
+      },
+      "version": "3.0"
+    }
+  },
+  {
+    "name": "nextbike Berlin",
+    "discovery_url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/gbfs.json",
+    "gbfs": {
+      "last_updated": 1796771680,
+      "ttl": 60,
+      "data": {
+        "de": {
+          "feeds": [
+            {
+              "name": "system_information",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/de/system_information.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/de/vehicle_types.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/de/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/de/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/de/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/de/system_hours.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/de/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/de/system_pricing_plans.json"
+            },
+            {
+              "name": "geofencing_zones",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/de/geofencing_zones.json"
+            }
+          ]
+        },
+        "en": {
+          "feeds": [
+            {
+              "name": "system_information",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/en/system_information.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/en/vehicle_types.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/en/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/en/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/en/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/en/system_hours.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/en/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/en/system_pricing_plans.json"
+            },
+            {
+              "name": "geofencing_zones",
+              "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_bn/en/geofencing_zones.json"
+            }
+          ]
+        }
+      },
+      "version": "2.3"
+    }
+  },
+  {
+    "name": "Vélo'v",
+    "discovery_url": "https://api.cyclocity.fr/contracts/lyon/gbfs/v3/gbfs.json",
+    "gbfs": {
+      "last_updated": "2026-12-08T22:51:48.363947124Z",
+      "ttl": 3600,
+      "version": "3.0",
+      "data": {
+        "feeds": [
+          {
+            "name": "gbfs_versions",
+            "url": "https://api.cyclocity.fr/contracts/lyon/gbfs/v3/gbfs_versions.json"
+          },
+          {
+            "name": "station_information",
+            "url": "https://api.cyclocity.fr/contracts/lyon/gbfs/v3/station_information.json"
+          },
+          {
+            "name": "system_information",
+            "url": "https://api.cyclocity.fr/contracts/lyon/gbfs/v3/system_information.json"
+          },
+          {
+            "name": "station_status",
+            "url": "https://api.cyclocity.fr/contracts/lyon/gbfs/v3/station_status.json"
+          },
+          {
+            "name": "vehicle_types",
+            "url": "https://api.cyclocity.fr/contracts/lyon/gbfs/v3/vehicle_types.json"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "City Bikes Helsinki",
+    "discovery_url": "https://gbfs.theta.fifteen.eu/gbfs/2.2/helsinki/en/gbfs.json",
+    "gbfs": {
+      "last_updated": 1796771675,
+      "ttl": 60,
+      "version": "2.2",
+      "data": {
+        "en": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "https://gbfs.theta.fifteen.eu/gbfs/2.2/helsinki/en/gbfs.json"
+            },
+            {
+              "name": "system_information",
+              "url": "https://gbfs.theta.fifteen.eu/gbfs/2.2/helsinki/en/system_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.theta.fifteen.eu/gbfs/2.2/helsinki/en/station_status.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.theta.fifteen.eu/gbfs/2.2/helsinki/en/station_information.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.theta.fifteen.eu/gbfs/2.2/helsinki/en/vehicle_types.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "https://gbfs.theta.fifteen.eu/gbfs/2.2/helsinki/en/free_bike_status.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.theta.fifteen.eu/gbfs/2.2/helsinki/en/system_pricing_plans.json"
+            },
+            {
+              "name": "geofencing_zones",
+              "url": "https://gbfs.theta.fifteen.eu/gbfs/2.2/helsinki/en/geofencing_zones.json"
+            },
+            {
+              "name": "gbfs_versions",
+              "url": "https://gbfs.theta.fifteen.eu/gbfs/2.2/helsinki/en/gbfs_versions.json"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "Oslo Bysykkel",
+    "discovery_url": "https://gbfs.urbansharing.com/oslobysykkel.no/gbfs.json",
+    "gbfs": {
+      "last_updated": 1796771700,
+      "ttl": 15,
+      "version": "2.3",
+      "data": {
+        "nb": {
+          "feeds": [
+            {
+              "name": "system_information",
+              "url": "https://gbfs.urbansharing.com/oslobysykkel.no/system_information.json"
+            },
+            {
+              "name": "vehicle_types",
+              "url": "https://gbfs.urbansharing.com/oslobysykkel.no/vehicle_types.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "https://gbfs.urbansharing.com/oslobysykkel.no/system_pricing_plans.json"
+            },
+            {
+              "name": "station_information",
+              "url": "https://gbfs.urbansharing.com/oslobysykkel.no/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "https://gbfs.urbansharing.com/oslobysykkel.no/station_status.json"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "Relay Bike Share",
+    "discovery_url": "https://relaybikeshare.socialbicycles.com/opendata/gbfs.json",
+    "gbfs": {
+      "last_updated": 1796769681,
+      "ttl": 180,
+      "data": {
+        "en": {
+          "feeds": [
+            {
+              "name": "gbfs",
+              "url": "http://relaybikeshare.socialbicycles.com/opendata/gbfs.json"
+            },
+            {
+              "name": "system_information",
+              "url": "http://relaybikeshare.socialbicycles.com/opendata/system_information.json"
+            },
+            {
+              "name": "station_information",
+              "url": "http://relaybikeshare.socialbicycles.com/opendata/station_information.json"
+            },
+            {
+              "name": "station_status",
+              "url": "http://relaybikeshare.socialbicycles.com/opendata/station_status.json"
+            },
+            {
+              "name": "free_bike_status",
+              "url": "http://relaybikeshare.socialbicycles.com/opendata/free_bike_status.json"
+            },
+            {
+              "name": "system_hours",
+              "url": "http://relaybikeshare.socialbicycles.com/opendata/system_hours.json"
+            },
+            {
+              "name": "system_calendar",
+              "url": "http://relaybikeshare.socialbicycles.com/opendata/system_calendar.json"
+            },
+            {
+              "name": "system_regions",
+              "url": "http://relaybikeshare.socialbicycles.com/opendata/system_regions.json"
+            },
+            {
+              "name": "system_pricing_plans",
+              "url": "http://relaybikeshare.socialbicycles.com/opendata/system_pricing_plans.json"
+            },
+            {
+              "name": "system_alerts",
+              "url": "http://relaybikeshare.socialbicycles.com/opendata/system_alerts.json"
+            }
+          ]
+        }
+      }
+    }
+  }
+]

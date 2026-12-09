@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
@@ -34,16 +35,38 @@ from .coordinator import (
     GbfsConfigEntry,
     async_fetch_json,
     async_fetch_stations,
+    feed_host,
     localized_text,
+    sanitize_url,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _normalize_url(url: str) -> str:
-    """Normalize feed URL for unique ID matching (scheme and host are lowercased)."""
+    """Normalize feed URL for unique ID matching.
+
+    The scheme and host are lowercased. The userinfo is dropped, so the same feed
+    with a different login isn't configured twice. The query is kept: it can hold
+    an API key, and it is part of what identifies the feed.
+    """
     parts = urlparse(url)
     return urlunparse(
-        parts._replace(scheme=parts.scheme.lower(), netloc=parts.netloc.lower())
+        parts._replace(
+            scheme=parts.scheme.lower(),
+            netloc=parts.netloc.rpartition("@")[2].lower(),
+        )
     ).rstrip("/")
+
+
+def _unique_id(url: str) -> str | None:
+    """Return the entry's unique ID, or None if the URL isn't a usable feed URL."""
+    if feed_host(url) is None:
+        return None
+    try:
+        return _normalize_url(url)
+    except ValueError:
+        return None
 
 
 def _station_labels(
@@ -108,27 +131,16 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             url = user_input[CONF_URL].strip()
-            await self.async_set_unique_id(_normalize_url(url))
-            self._abort_if_unique_id_configured()
-
-            session = async_get_clientsession(self.hass)
-            try:
-                feeds, stations = await async_fetch_stations(
-                    session, url, self.hass.config.language
-                )
-            except CannotConnect:
-                errors["base"] = "cannot_connect"
-            except InvalidFeed:
-                errors["base"] = "invalid_feed"
+            if (unique_id := _unique_id(url)) is None:
+                errors["base"] = "invalid_url"
             else:
-                if stations:
-                    self._url = url
-                    self._stations = _station_labels(
-                        stations, self.hass.config.language
-                    )
-                    self._title = await self._async_system_name(session, feeds)
+                await self.async_set_unique_id(unique_id)
+                self._abort_if_unique_id_configured()
+                if self._configured_with_credentials(unique_id):
+                    return self.async_abort(reason="already_configured")
+                if not (error := await self._async_load_feed(url)):
                     return await self.async_step_stations()
-                errors["base"] = "invalid_feed"
+                errors["base"] = error
 
         return self.async_show_form(
             step_id="user",
@@ -136,6 +148,43 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
             description_placeholders={"example_url": EXAMPLE_URL},
         )
+
+    def _configured_with_credentials(self, unique_id: str) -> bool:
+        """Return True if an entry's feed URL normalizes to unique_id.
+
+        Entries made before the userinfo was dropped from the ID have it in their
+        unique ID, so the same feed would otherwise be added twice. A stored URL
+        the current checks reject can't match, and never raises.
+        """
+        return any(
+            _unique_id(entry.data.get(CONF_URL, "")) == unique_id
+            for entry in self._async_current_entries()
+        )
+
+    async def _async_load_feed(self, url: str) -> str | None:
+        """Fetch the feed and store what the next steps need.
+
+        Returns the error key if the feed can't be used.
+        """
+        session = async_get_clientsession(self.hass)
+        try:
+            feeds, stations = await async_fetch_stations(
+                session, url, self.hass.config.language
+            )
+        except CannotConnect:
+            return "cannot_connect"
+        except InvalidFeed:
+            return "invalid_feed"
+        except Exception:
+            # The URL can hold credentials, so log it sanitized
+            _LOGGER.exception("Unexpected error fetching %s", sanitize_url(url))
+            return "unknown"
+        if not stations:
+            return "invalid_feed"
+        self._url = url
+        self._stations = _station_labels(stations, self.hass.config.language)
+        self._title = await self._async_system_name(session, feeds)
+        return None
 
     async def _async_system_name(self, session: Any, feeds: dict[str, str]) -> str:
         """Fetch system name for the entry title."""

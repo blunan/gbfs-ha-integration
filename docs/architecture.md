@@ -56,6 +56,23 @@ Periodic Polling (Every 60s, or feed TTL up to 15 min)
 - **GBFS 3.0:** Reads `data.feeds` directly.
 - **GBFS 1.x & 2.x:** Iterates `data.<lang>.feeds` dictionaries, matching Home Assistant's language: the exact tag (case-insensitive), then the primary subtag (e.g., `es` matches `es-MX`), then the first listed language.
 - Validates that required endpoints (`station_information` and `station_status`) are present, raising `InvalidFeed` if either is missing.
+- **Feeds read:** only `station_information`, `station_status`, `system_information` and `vehicle_types`. The other feeds in `gbfs.json` are ignored, with no check and no log line. The last two are optional.
+- **URL checks:** every feed URL read must be an absolute `http://` or `https://` URL with a host.
+  - An invalid required URL raises `InvalidFeed`; an invalid optional feed is skipped.
+  - `http://` feeds in an `https://` discovery file are allowed, because several real systems do this.
+- **Internal-address guard:** when the discovery URL's host is public, a feed on an internal address raises `InvalidFeed` if required and is skipped with a log warning if optional. It stops a feed on the internet from making Home Assistant fetch from your local network or from Home Assistant itself. Internal addresses are:
+  - Any IP literal that isn't globally routable: loopback, private, link-local (such as `169.254.169.254`), CGNAT, documentation, multicast, IPv6 site-local and unspecified.
+  - An IPv4 address embedded in an IPv6 form (IPv4-mapped, IPv4-compatible, SIIT, NAT64) that isn't global, and every 6to4 and Teredo address.
+  - Numeric shorthand that resolvers read as IPv4, such as `127.1` or `2130706433`: a host whose last label is all digits or starts with `0x`.
+  - A host with an empty label.
+  - `localhost` and names ending in `.localhost`.
+  - Single-label names, such as `supervisor` or `homeassistant`.
+  - Names ending in `.local`, `.internal`, `.lan`, `.home.arpa`, `.localdomain` or `.home`.
+- **LAN exception:** if the discovery URL itself is on an internal address, its feeds may be internal too.
+- **Limits:**
+  - The guard only reads the host as written in `gbfs.json` and doesn't resolve DNS. Any name its rules don't cover that resolves to an internal address isn't caught, whether the name comes from public DNS (including wildcard DNS services that map a name to any IP), the host's `/etc/hosts` or the router's DNS.
+  - It doesn't check redirect targets. Home Assistant's shared HTTP session blocks only redirects to loopback or unspecified addresses, from an origin that isn't loopback; a redirect to another private address such as `10.0.0.1` or `169.254.169.254` isn't blocked.
+- **Redaction:** `sanitize_url` strips credentials and the fragment and replaces every query value with `***`, keeping the keys. It keeps the path, so a key embedded in a path segment isn't redacted. Error messages, log lines and diagnostics use it, and diagnostics show the configured URL the same way.
 
 ## Network requests
 

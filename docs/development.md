@@ -51,6 +51,24 @@ scripts/setup
 | `scripts/develop` | Starts Home Assistant in debug mode with the local integration loaded |
 | `scripts/lint` | Formats and lints code using Ruff (`ruff check . --fix && ruff format .`) |
 | `scripts/test` | Runs the test suite via pytest, passing through any arguments (e.g., `scripts/test -k ttl`) |
+| `scripts/audit-feeds` | Runs the URL check and internal-address guard against every system in MobilityData's catalog (needs the network; not run in CI) |
+
+## Auditing feeds against the catalog { #audit-feeds }
+
+`scripts/audit-feeds` fetches the `gbfs.json` of every system in MobilityData's catalog (`systems.csv`) and runs the integration's own feed resolution and guard on it:
+
+```sh
+scripts/audit-feeds [--catalog PATH_OR_URL]
+```
+
+- **Catalog:** defaults to `https://raw.githubusercontent.com/MobilityData/gbfs/master/systems.csv`.
+- **Checks:** runs the config flow's URL check on each catalog URL (a URL it would reject counts as rejected), then the feed resolution and guard on each fetched `gbfs.json`.
+- **Output:** lists every system the checks would reject, every optional feed they would drop, and the count of systems not fetched, by reason.
+- **Exit status:** 1 if any system is listed, 0 otherwise. Systems it can't reach are reported but don't change the status.
+- **Requirements:** the network and the dev environment; run `scripts/setup` first, for example in the dev container.
+- **Load:** it limits connections per host (at most 4) and backs off on HTTP 429. It still loads operators' servers, so CI doesn't run it.
+
+Run it when you change the guard or the URL checks.
 
 ## Running Home Assistant locally
 

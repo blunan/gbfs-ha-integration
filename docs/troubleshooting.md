@@ -21,7 +21,7 @@ The downloaded JSON file contains:
 - List of vehicle type IDs identified as e-bikes.
 - Raw station metadata (`station_info`) and live status records (`station_status`).
 
-Feed data is public, so diagnostic dumps contain no credentials or private information.
+Feed data is public. Diagnostics show the configured URL without credentials (`user:password@`) or fragment, and with every query value replaced by `***` (`?key=abc&lang=en` shows as `?key=***&lang=***`). The path isn't redacted, so check it for a key before you share the file.
 
 ## Debug logs { #debug-logs }
 
@@ -46,8 +46,10 @@ When enabled, logs record network response times (`Finished fetching gbfs data i
 
 | Error Message | Cause | What to Check |
 |---|---|---|
+| **Enter a full URL that starts with http:// or https://** | The text isn't a full URL with an `http://` or `https://` scheme and a host. Nothing is fetched. | Paste the complete `gbfs.json` URL, including the scheme. |
 | **Failed to connect to the feed** | The server timed out (30 s limit) or returned an HTTP error (404, 500, 503). | Open the feed URL in a browser. Verify Home Assistant has internet access. If the operator's server is down, retry later. |
-| **The URL does not point to a valid GBFS feed** | URL returned non-JSON data, is missing `station_information` or `station_status`, or has zero stations. | Ensure you entered the root `gbfs.json` URL (not a sub-feed like `station_status.json`). Verify the system has physical docking stations. |
+| **The URL does not point to a valid GBFS feed** | URL returned non-JSON data, is missing `station_information` or `station_status`, has zero stations, lists a `station_information` or `station_status` URL that isn't an absolute `http://` or `https://` URL with a host, or, when the discovery URL is public, lists `station_information` or `station_status` on an internal address (such as `localhost`, a private IP or a single-label name). | Ensure you entered the root `gbfs.json` URL (not a sub-feed like `station_status.json`). Verify the system has physical docking stations. If the feed lists internal addresses, report it to the operator. |
+| **Unexpected error, check the Home Assistant logs** | An error the integration doesn't handle occurred during setup. The log records it with its traceback. | Open **Settings** > **System** > **Logs**, find the `gbfs` error and include it in a bug report. |
 | **This GBFS feed is already configured** | A config entry for this feed already exists. | Use **Configure** on the existing entry to select additional stations. |
 
 ## Startup retries
@@ -106,7 +108,7 @@ When a station is unselected in **Configure**, Home Assistant retains its device
 If you encounter an issue not resolved above, [open an issue on GitHub](https://github.com/blunan/gbfs-ha-integration/issues) with:
 
 1. Home Assistant version and integration version.
-2. The `gbfs.json` feed URL.
+2. The `gbfs.json` feed URL, with `user:password@` removed and query values replaced, or as the diagnostics file shows it. A key embedded in the path isn't redacted; remove it too.
 3. The downloaded [Diagnostics](#diagnostics) file.
 4. Relevant excerpts from the [Debug logs](#debug-logs).
 5. Description of expected versus observed behavior.
