@@ -154,7 +154,7 @@ scripts/test -k options             # Run tests matching an expression
     )
     ```
 
-3. **Add translations:** Add the entity label to `strings.json`, `translations/en.json`, and `translations/es.json`.
+3. **Add translations:** Add the entity label to `strings.json`, `translations/en.json`, `translations/es.json` and `translations/es-419.json` (same text as `es.json`).
 4. **Add tests:** Update fixture files in `tests/fixtures/` and add test assertions in `tests/test_sensor.py`.
 5. **Update docs:** Document the new sensor in [Entities](entities.md) and [Supported feeds](feeds.md).
 
@@ -162,7 +162,7 @@ scripts/test -k options             # Run tests matching an expression
 
 UI strings and entity labels live in `strings.json` and `translations/<lang>.json`.
 
-To add a new language, create `translations/<lang>.json` copied from `translations/en.json` and translate the string values. Maintain matching keys and placeholder tokens (`{example_url}`).
+To add a new language, create `translations/<lang>.json` copied from `translations/en.json` and translate the string values. Maintain matching keys and placeholder tokens (`{example_url}`). Home Assistant loads only the exact language tag and falls back to English, never to the base language, so a regional variant such as `es-419` needs its own file.
 
 ## Working on documentation
 
