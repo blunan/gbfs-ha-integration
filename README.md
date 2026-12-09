@@ -23,6 +23,7 @@ Custom integration that monitors stations from **any** bike-share system publish
 - 📈 **Long-term statistics ready** — numeric sensors use `state_class: measurement`, supporting Home Assistant statistics and InfluxDB/Grafana export.
 - 🗺️ **Map friendly** — the bikes sensor includes station coordinates for native Map card markers.
 - 🔁 **Options flow** — add or remove stations at any time without reinstalling.
+- 🔗 **Reconfigure** — change the feed URL when the operator moves it, keeping entities, history and automations.
 - 🩺 **Diagnostics support** — download entry configuration, update state, published fields, and raw station records from **Devices & services**.
 - 🌐 **Translations** — English and Spanish.
 
@@ -59,6 +60,8 @@ The [installation guide](https://gbfs-ha-integration.blunan.com/installation/) a
    `https://gbfs.mex.lyftbikes.com/gbfs/gbfs.json`
 3. Select your stations by name from the multi-select list.
 4. Done — each station appears as a device with its sensors. Add or remove stations anytime via **Configure** on the integration entry.
+
+If the operator moves the feed, open the three-dots menu on the integration entry and select **Reconfigure** to enter the new URL. Entities, history and automations stay; if the new feed lacks some selected stations, you choose the stations again. [Details](https://gbfs-ha-integration.blunan.com/configuration/#reconfigure).
 
 ### Finding your system's GBFS feed
 
@@ -127,7 +130,7 @@ The [troubleshooting guide](https://gbfs-ha-integration.blunan.com/troubleshooti
 | Page | What's in it |
 |------|--------------|
 | 📦 [Installation](https://gbfs-ha-integration.blunan.com/installation/) | Marketplace, HACS, and manual installs; updates and uninstalling |
-| ⚙️ [Configuration](https://gbfs-ha-integration.blunan.com/configuration/) | Finding your feed, setup errors, changing stations, and several systems |
+| ⚙️ [Configuration](https://gbfs-ha-integration.blunan.com/configuration/) | Finding your feed, setup errors, changing stations, changing the feed URL, and several systems |
 | 🚲 [Entities](https://gbfs-ha-integration.blunan.com/entities/) | Every sensor, occupancy, availability, update interval, and entity IDs |
 | 📊 [Dashboards and automations](https://gbfs-ha-integration.blunan.com/examples/) | Map, gauge, and statistics cards; commute alerts and stale-station checks |
 | 🌐 [Supported feeds](https://gbfs-ha-integration.blunan.com/feeds/) | GBFS versions, languages, fields read, e-bikes, and what isn't supported |

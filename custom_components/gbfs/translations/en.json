@@ -17,6 +17,23 @@
         "data": {
           "stations": "Stations"
         }
+      },
+      "reconfigure": {
+        "title": "Change the feed URL",
+        "description": "Enter the new auto-discovery URL (gbfs.json) of this bike share system. Stations whose IDs carry over keep their devices, entities and history.",
+        "data": {
+          "url": "gbfs.json URL"
+        },
+        "data_description": {
+          "url": "For example: {example_url}"
+        }
+      },
+      "reconfigure_stations": {
+        "title": "Select stations",
+        "description": "The new feed doesn't publish these stations:\n\n{missing}\n\nTheir entities become unavailable, and you can delete their devices afterwards. Select the stations to monitor from the new feed.",
+        "data": {
+          "stations": "Stations"
+        }
       }
     },
     "error": {
@@ -27,7 +44,8 @@
       "unknown": "Unexpected error, check the Home Assistant logs"
     },
     "abort": {
-      "already_configured": "This GBFS feed is already configured"
+      "already_configured": "This GBFS feed is already configured",
+      "reconfigure_successful": "The feed URL was updated"
     }
   },
   "options": {

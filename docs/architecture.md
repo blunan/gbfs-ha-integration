@@ -14,7 +14,7 @@ Integration source files live in `custom_components/gbfs/`:
 |---|---|
 | `manifest.json` | Integration metadata, IoT class (`cloud_polling`), and platforms |
 | `__init__.py` | Entry setup and unloading, platform forwarding, and device cleanup validation |
-| `config_flow.py` | Feed discovery UI, station picker, and options flow |
+| `config_flow.py` | Feed discovery UI, station picker, reconfigure and options flows |
 | `coordinator.py` | Data fetching, feed resolution, version normalization, and polling logic |
 | `entity.py` | `GbfsEntity` base class: device registration, unique IDs, and availability |
 | `sensor.py` | Sensor entity descriptions and value extractors |
@@ -32,6 +32,12 @@ Config Flow (Setup)
   1. You enter the feed URL -> fetch gbfs.json -> resolve_feeds()
   2. Fetch station_information.json (station list) & system_information.json (title)
   3. You select stations -> create config entry
+
+Config Flow (Reconfigure)
+  1. You enter the new feed URL -> check it against the other entries -> fetch gbfs.json and station_information.json
+  2. Every selected station is in the new feed -> update the URL and unique ID, reload
+  3. Otherwise you choose the stations again (at least one) -> update the URL, unique ID
+     and stations together, reload
 
 Entry Startup (Boot, Reload, or Options Change)
   1. GbfsCoordinator._async_setup():
@@ -128,6 +134,15 @@ Entities inherit from `GbfsEntity`, which extends Home Assistant's `CoordinatorE
 - **Feed-Aware Instantiation:** Entity descriptions include an `optional` attribute. Optional entities (such as e-bikes or disabled equipment counts) are only instantiated if at least one station in the feed, selected or not, reports data for that field during initial setup. `feed_statuses()` parses every station once for this check; it's for setup only, never per poll.
 - **Parallel Updates:** Both platforms set `PARALLEL_UPDATES = 0`, since the entities do no I/O and the coordinator does the fetching.
 - **Map Positioning:** Only `bikes_available` sets `has_location=True`, adding `latitude` and `longitude` attributes from cached station metadata so map cards display exactly one marker per station.
+
+## Reconfigure
+
+`async_step_reconfigure` and `async_step_reconfigure_stations` change an entry's feed URL:
+
+- **Duplicate check:** `_configured_by_another_entry` compares the new unique ID with every other entry, ignored entries included, and with the unique ID that each entry's stored URL gives, which covers legacy IDs with userinfo. The entry itself is skipped, since `_abort_if_unique_id_configured` would match its own ID.
+- **Title:** it's never fetched or changed, because you may have renamed the entry.
+- **Update:** the URL, the unique ID and, when the second step ran, the options change in one call, then the entry reloads. Stored data keeps the same shape, so no migration is needed.
+- **Missing stations:** the second step names them from the device registry, so renames show and it works while the entry isn't loaded.
 
 ## Options reload
 

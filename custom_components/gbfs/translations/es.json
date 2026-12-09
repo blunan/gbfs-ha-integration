@@ -17,6 +17,23 @@
         "data": {
           "stations": "Estaciones"
         }
+      },
+      "reconfigure": {
+        "title": "Cambiar la URL del feed",
+        "description": "Ingresa la nueva URL de auto-discovery (gbfs.json) de este sistema de bicicletas compartidas. Las estaciones cuyos ID se mantienen conservan sus devices, entidades e historial.",
+        "data": {
+          "url": "URL de gbfs.json"
+        },
+        "data_description": {
+          "url": "Por ejemplo: {example_url}"
+        }
+      },
+      "reconfigure_stations": {
+        "title": "Selecciona estaciones",
+        "description": "El nuevo feed no publica estas estaciones:\n\n{missing}\n\nSus entidades quedan no disponibles y puedes eliminar sus devices después. Selecciona las estaciones a monitorear del nuevo feed.",
+        "data": {
+          "stations": "Estaciones"
+        }
       }
     },
     "error": {
@@ -27,7 +44,8 @@
       "unknown": "Error inesperado, revisa los registros de Home Assistant"
     },
     "abort": {
-      "already_configured": "Este feed GBFS ya está configurado"
+      "already_configured": "Este feed GBFS ya está configurado",
+      "reconfigure_successful": "La URL del feed se actualizó"
     }
   },
   "options": {
