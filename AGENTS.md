@@ -170,6 +170,7 @@ For new numeric measurements, choose Home Assistant device class, unit, and `sta
 - Keep user-facing setup and station selection resilient to incomplete feeds and connection errors.
 - Preserve the existing config-entry data/options contract unless a migration is included.
 - Reconfigure keeps the entry's title. It checks duplicates against the other entries only (`_abort_if_unique_id_configured` would match the entry's own ID), ignored entries and legacy unique IDs with userinfo included. It updates the URL, unique ID and options together.
+- Check duplicates again right before a flow creates or moves an entry, after any fetch or form, with no `await` between the check and the change. Home Assistant doesn't refuse a taken unique ID: creating an entry replaces the existing one and removes its devices, and moving an entry onto it leaves two entries with one ID.
 - Test first setup, invalid/unreachable feeds, station selection, options changes, reconfigure, and reload behavior when affected.
 - Keep user-visible strings in translation files rather than hardcoding them in Python.
 

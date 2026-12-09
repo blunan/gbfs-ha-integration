@@ -62,7 +62,8 @@
     },
     "abort": {
       "cannot_connect": "Failed to connect to the feed",
-      "invalid_feed": "The URL does not point to a valid GBFS feed"
+      "invalid_feed": "The URL does not point to a valid GBFS feed",
+      "unknown": "Unexpected error, check the Home Assistant logs"
     }
   },
   "entity": {

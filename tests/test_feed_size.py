@@ -40,6 +40,7 @@ from .conftest import (
     GBFS_URL,
     SMALL_FEED_CAP,
     FeedText,
+    finish_user_flow,
     json_body,
     mock_v2_feeds,
 )
@@ -248,6 +249,8 @@ async def test_config_flow_shows_invalid_feed_when_feed_too_large(
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "user"
     assert result["errors"] == {"base": "invalid_feed"}
+
+    await finish_user_flow(hass, aioclient_mock, result)
 
 
 async def test_options_flow_aborts_when_feed_too_large(

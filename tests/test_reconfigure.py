@@ -12,6 +12,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.gbfs import async_remove_config_entry_device
 from custom_components.gbfs.const import CONF_STATIONS, CONF_URL, DOMAIN, EXAMPLE_URL
+from custom_components.gbfs.coordinator import async_fetch_stations
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResult, FlowResultType
@@ -342,6 +343,58 @@ async def test_another_entry_has_the_feed(
     assert aioclient_mock.call_count == 0
     assert config_entry.data == {CONF_URL: GBFS_URL}
     assert config_entry.unique_id == GBFS_URL
+
+
+LEGACY_NEW_URL = f"https://user:{PASSWORD}@new.example.com/gbfs/3.0/gbfs.json"
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        pytest.param({"data": {CONF_URL: NEW_URL}, "unique_id": NEW_URL}, id="plain"),
+        pytest.param(
+            {"data": {CONF_URL: LEGACY_NEW_URL}, "unique_id": LEGACY_NEW_URL},
+            id="legacy_userinfo",
+        ),
+        pytest.param(
+            {"data": {}, "unique_id": NEW_URL, "source": SOURCE_IGNORE},
+            id="ignored",
+        ),
+    ],
+)
+@pytest.mark.parametrize("stations_lost", [False, True], ids=["all_kept", "lost"])
+async def test_another_entry_takes_the_feed_while_fetching(
+    hass: HomeAssistant,
+    aioclient_mock,
+    config_entry,
+    other: dict[str, Any],
+    stations_lost: bool,
+) -> None:
+    """An entry added during the fetch stops the reconfigure, with no duplicate ID."""
+    overrides = _new_feed_stations("1") if stations_lost else None
+    mock_v3_feeds(aioclient_mock, base_url=NEW_ORIGIN, overrides=overrides)
+    holder = MockConfigEntry(domain=DOMAIN, **other)
+
+    async def fetch_then_add(*args: Any, **kwargs: Any):
+        result = await async_fetch_stations(*args, **kwargs)
+        holder.add_to_hass(hass)
+        return result
+
+    with patch(
+        "custom_components.gbfs.config_flow.async_fetch_stations",
+        side_effect=fetch_then_add,
+    ):
+        result = await _submit_url(hass, config_entry, NEW_URL)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    # The first check passed, so the feed was fetched
+    assert aioclient_mock.call_count > 0
+    assert config_entry.data == {CONF_URL: GBFS_URL}
+    assert config_entry.unique_id == GBFS_URL
+    assert config_entry.options == {CONF_STATIONS: ["1", "2"]}
+    unique_ids = [e.unique_id for e in hass.config_entries.async_entries(DOMAIN)]
+    assert sorted(unique_ids) == sorted([GBFS_URL, holder.unique_id])
 
 
 async def test_own_legacy_unique_id_becomes_the_normalized_one(

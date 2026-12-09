@@ -31,10 +31,11 @@ Integration source files live in `custom_components/gbfs/`:
 Config Flow (Setup)
   1. You enter the feed URL -> fetch gbfs.json -> resolve_feeds()
   2. Fetch station_information.json (station list) & system_information.json (title)
-  3. You select stations -> create config entry
+  3. You select stations -> check the other entries again -> create config entry
 
 Config Flow (Reconfigure)
   1. You enter the new feed URL -> check it against the other entries -> fetch gbfs.json and station_information.json
+     -> check again
   2. Every selected station is in the new feed -> update the URL and unique ID, reload
   3. Otherwise you choose the stations again (at least one) -> update the URL, unique ID
      and stations together, reload
@@ -140,7 +141,7 @@ Entities inherit from `GbfsEntity`, which extends Home Assistant's `CoordinatorE
 
 `async_step_reconfigure` and `async_step_reconfigure_stations` change an entry's feed URL:
 
-- **Duplicate check:** `_configured_by_another_entry` compares the new unique ID with every other entry, ignored entries included, and with the unique ID that each entry's stored URL gives, which covers legacy IDs with userinfo. The entry itself is skipped, since `_abort_if_unique_id_configured` would match its own ID.
+- **Duplicate check:** `_configured_by_another_entry` compares the new unique ID with every other entry, ignored entries included, and with the unique ID that each entry's stored URL gives, which covers legacy IDs with userinfo. The entry itself is skipped, since `_abort_if_unique_id_configured` would match its own ID. It runs before the fetch, again after it, and when the second step is submitted, since another flow can take the feed meanwhile. First setup checks again when the stations are submitted, for the same reason: Home Assistant doesn't refuse a new entry whose unique ID is taken, it replaces the existing entry and removes its devices.
 - **Title:** it's never fetched or changed, because you may have renamed the entry.
 - **Update:** the URL, the unique ID and, when the second step ran, the options change in one call, then the entry reloads. Stored data keeps the same shape, so no migration is needed.
 - **Missing stations:** the second step names them from the device registry, so renames show and it works while the entry isn't loaded.

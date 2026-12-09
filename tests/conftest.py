@@ -11,6 +11,8 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.gbfs.const import CONF_STATIONS, CONF_URL, DOMAIN
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResult, FlowResultType
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -234,6 +236,34 @@ def mock_v3_feeds(
         skip=skip,
         overrides=overrides,
     )
+
+
+async def finish_user_flow(
+    hass: HomeAssistant, aioclient_mock, result: FlowResult
+) -> FlowResult:
+    """Show that a user form that reported an error still takes a good feed.
+
+    Serves the fixture feed in place of whatever was mocked, submits GBFS_URL on
+    the open form and selects a station.
+    """
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    aioclient_mock.clear_requests()
+    mock_v2_feeds(aioclient_mock)
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_URL: GBFS_URL}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "stations"
+    assert not result.get("errors")
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_STATIONS: ["1"]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == GBFS_URL
+    return result
 
 
 @pytest.fixture
