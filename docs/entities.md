@@ -35,6 +35,24 @@ Each selected bike-share station becomes a device in Home Assistant equipped wit
 
 Both binary sensors handle 1.x integer flags (`0`/`1`) and 2.x/3.0 boolean values (`true`/`false`). An operator may permit returns while disabling rentals (e.g., during maintenance or rebalancing).
 
+## Icons { #icons }
+
+Every entity has a default icon, which you can override in its settings:
+
+| Entity | Icon |
+|---|---|
+| **Bikes available** | `mdi:bicycle` |
+| **E-bikes available** | `mdi:bicycle-electric` |
+| **Bikes disabled** | `mdi:wrench` |
+| **Docks available** | `mdi:parking` |
+| **Docks disabled** | `mdi:cancel` |
+| **Occupancy** | `mdi:gauge` |
+| **Last reported** | `mdi:clock-outline` |
+| **Renting** | `mdi:bike-fast` when on, `mdi:close-circle-outline` when off |
+| **Returning** | `mdi:map-marker-check-outline` when on, `mdi:map-marker-remove-outline` when off |
+
+The two binary sensors show their default icons, `mdi:bicycle` (**Renting**) and `mdi:parking` (**Returning**), only while the state is unknown or unavailable: the frontend uses the state icon whenever one matches.
+
 ## Occupancy calculation { #occupancy }
 
 Occupancy indicates how full a station is, rounded to one decimal place:
@@ -42,6 +60,8 @@ Occupancy indicates how full a station is, rounded to one decimal place:
 ```text
 Occupancy = Bikes available / (Bikes available + Docks available) * 100
 ```
+
+The sensor displays one decimal by default; you can change the display precision in the entity's settings.
 
 - **0%**: No bikes available to rent.
 - **100%**: No free docks available for returns.

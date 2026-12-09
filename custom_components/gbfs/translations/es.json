@@ -79,5 +79,16 @@
         "name": "Recibiendo"
       }
     }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "No se pudo conectar al feed: {error}"
+    },
+    "invalid_feed": {
+      "message": "El feed no es un GBFS válido: {error}"
+    },
+    "malformed_status": {
+      "message": "station_status.json con formato incorrecto: {error}"
+    }
   }
 }

@@ -21,7 +21,8 @@ Integration source files live in `custom_components/gbfs/`:
 | `binary_sensor.py` | Binary sensor descriptions for station rental and return flags |
 | `diagnostics.py` | Diagnostic payload generator for config entries |
 | `const.py` | Integration constants and exception hierarchy |
-| `strings.json`, `translations/` | UI and entity strings in English and Spanish |
+| `icons.json` | Default icons for every entity, including the state icons of the binary sensors |
+| `strings.json`, `translations/` | UI, entity and update-error strings in English and Spanish |
 | `brand/` | Integration icon and branding assets |
 
 ## Lifecycle overview
@@ -114,6 +115,7 @@ The integration normalizes variations across GBFS specifications into a consiste
 - **Station Metadata Caching:** Station names, coordinates, and e-bike definitions are loaded during `_async_setup` and cached for the duration of the entry.
 - **Dynamic Polling Interval:** Defaults to 60 seconds. If `station_status.json` includes a valid `ttl` (a whole number, read like a count) greater than 60 seconds, the coordinator extends its interval to match, capped at 300 seconds (5 minutes), the GBFS limit for how out-of-date station status may be. A `ttl` below 60 still gives 60; a `ttl` that isn't a valid count is ignored. The interval changes even on a poll that notifies no entity.
 - **Diagnostics Snapshot:** `raw_status` retains the raw, unparsed records of every station in the feed, and the `published_fields` property computes the observed field names from it. Diagnostics cover the whole system, not only the selected stations.
+- **Translated Update Errors:** Every `UpdateFailed` carries a translation key (`cannot_connect`, `invalid_feed` or `malformed_status`) from the `exceptions` section of `strings.json` and the translation files, with an `{error}` placeholder for the detail, which includes the redacted URL. The log text is always English.
 - **Selected-Station Data:** `coordinator.data` holds only the selected stations that are present in the feed.
 - **Write Only On Change:** The coordinator uses `always_update=False`, so entities are written only when a selected station's status changes or when a poll's success flips (failure or recovery). This depends on `data` holding only the selected stations: in a large system some station changes on almost every poll, so with the whole feed in `data` every entity would be written every poll. The granularity is the whole selection: a change at one selected station writes the entities of all selected stations.
 
@@ -124,7 +126,12 @@ Entities inherit from `GbfsEntity`, which extends Home Assistant's `CoordinatorE
 - **Device Linking:** Groups all entities for a station into a single Home Assistant device using the identifier `("gbfs", f"{entry_id}_{station_id}")`. Scoping with `entry_id` prevents ID collisions across independent bike-share operators.
 - **Availability:** An entity is `available` only when the coordinator's last update succeeded and the station is present in `coordinator.data`. A selected station the feed omits is absent from it, so its entities are unavailable.
 - **Feed-Aware Instantiation:** Entity descriptions include an `optional` attribute. Optional entities (such as e-bikes or disabled equipment counts) are only instantiated if at least one station in the feed, selected or not, reports data for that field during initial setup. `feed_statuses()` parses every station once for this check; it's for setup only, never per poll.
+- **Parallel Updates:** Both platforms set `PARALLEL_UPDATES = 0`, since the entities do no I/O and the coordinator does the fetching.
 - **Map Positioning:** Only `bikes_available` sets `has_location=True`, adding `latitude` and `longitude` attributes from cached station metadata so map cards display exactly one marker per station.
+
+## Options reload
+
+The options flow extends `OptionsFlowWithReload`, so Home Assistant reloads the entry when the saved options changed. There's no update listener: Home Assistant raises `ValueError` if both are used. Saving the same stations or renaming the entry doesn't reload; the same stations in a different order do. Saving a changed selection reloads the entry, and loads it right away if it isn't loaded or is retrying setup.
 
 ## Device cleanup validation
 

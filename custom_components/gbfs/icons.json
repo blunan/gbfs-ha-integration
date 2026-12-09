@@ -1,0 +1,43 @@
+{
+  "entity": {
+    "sensor": {
+      "bikes_available": {
+        "default": "mdi:bicycle"
+      },
+      "ebikes_available": {
+        "default": "mdi:bicycle-electric"
+      },
+      "bikes_disabled": {
+        "default": "mdi:wrench"
+      },
+      "docks_available": {
+        "default": "mdi:parking"
+      },
+      "docks_disabled": {
+        "default": "mdi:cancel"
+      },
+      "occupancy": {
+        "default": "mdi:gauge"
+      },
+      "last_reported": {
+        "default": "mdi:clock-outline"
+      }
+    },
+    "binary_sensor": {
+      "is_renting": {
+        "default": "mdi:bicycle",
+        "state": {
+          "on": "mdi:bike-fast",
+          "off": "mdi:close-circle-outline"
+        }
+      },
+      "is_returning": {
+        "default": "mdi:parking",
+        "state": {
+          "on": "mdi:map-marker-check-outline",
+          "off": "mdi:map-marker-remove-outline"
+        }
+      }
+    }
+  }
+}

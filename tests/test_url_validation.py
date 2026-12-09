@@ -1159,6 +1159,14 @@ def _failing_overrides(feed: str, mode: str) -> dict[str, FeedOverride]:
     }
 
 
+# How the translated update errors start; the key alone means they didn't translate
+TRANSLATED_ERRORS = (
+    "Failed to connect to the feed: ",
+    "The feed is not valid GBFS: ",
+    "Malformed station_status.json: ",
+)
+
+
 def _assert_no_secrets(text: str) -> None:
     assert PASSWORD not in text
     assert SECRET not in text
@@ -1185,6 +1193,10 @@ async def test_setup_failure_logs_no_credentials(
     assert "not ready yet" in caplog.text
     assert "Unexpected error" not in caplog.text
     _assert_no_secrets(caplog.text)
+    # The translated retry reason and its placeholder name the feed without them too
+    assert entry.reason.startswith(TRANSLATED_ERRORS)
+    _assert_no_secrets(entry.reason)
+    _assert_no_secrets(repr(entry.error_reason_translation_placeholders))
 
 
 @pytest.mark.parametrize("mode", FAILURE_MODES)
@@ -1241,6 +1253,8 @@ async def test_poll_failure_logs_no_credentials(
     _assert_no_secrets(caplog.text)
     _assert_no_secrets(str(coordinator.last_exception))
     _assert_no_secrets(repr(coordinator.last_exception))
+    _assert_no_secrets(repr(coordinator.last_exception.translation_placeholders))
+    assert str(coordinator.last_exception).startswith(TRANSLATED_ERRORS)
 
 
 @pytest.mark.parametrize("mode", FAILURE_MODES)

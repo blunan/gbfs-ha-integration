@@ -20,13 +20,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: GbfsConfigEntry) -> bool
     entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
-
-
-async def _async_update_listener(hass: HomeAssistant, entry: GbfsConfigEntry) -> None:
-    """Reload the entry when selected stations change (options flow)."""
-    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: GbfsConfigEntry) -> bool:

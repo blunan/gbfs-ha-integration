@@ -6,9 +6,14 @@ import logging
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
+import aiohttp
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import (
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -186,7 +191,9 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
         self._title = await self._async_system_name(session, feeds)
         return None
 
-    async def _async_system_name(self, session: Any, feeds: dict[str, str]) -> str:
+    async def _async_system_name(
+        self, session: aiohttp.ClientSession, feeds: dict[str, str]
+    ) -> str:
         """Fetch system name for the entry title."""
         if url := feeds.get(FEED_SYSTEM_INFORMATION):
             try:
@@ -224,8 +231,11 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
         return GbfsOptionsFlow()
 
 
-class GbfsOptionsFlow(OptionsFlow):
-    """Handle GBFS options flow to add or remove stations."""
+class GbfsOptionsFlow(OptionsFlowWithReload):
+    """Handle GBFS options flow to add or remove stations.
+
+    Home Assistant reloads the entry only when the saved options changed.
+    """
 
     def __init__(self) -> None:
         self._stations: dict[str, str] | None = None

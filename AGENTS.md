@@ -27,7 +27,8 @@ Read the relevant files and tests before changing behavior. Treat the repository
   - `binary_sensor.py`: renting/returning binary sensors.
   - `diagnostics.py`: diagnostics payload.
   - `const.py`: constants and integration exceptions.
-  - `strings.json`, `translations/`: config-flow and entity translations.
+  - `icons.json`: entity icons, including state icons.
+  - `strings.json`, `translations/`: config-flow, entity and update-error translations.
   - `brand/`: integration branding assets.
 - `tests/`: pytest tests and feed fixtures.
 - `config/`: local Home Assistant development configuration; generated runtime data is ignored.
@@ -101,7 +102,7 @@ Do not claim checks passed unless they were actually run.
 
 The integration is configured through the Home Assistant UI. The config flow accepts a GBFS auto-discovery URL, resolves the required feeds and system/station metadata, and lets the user select stations. The options flow allows stations to be changed without reinstalling.
 
-Keep setup, unload, reload, platform forwarding, and device-registry cleanup consistent with current Home Assistant APIs. Do not introduce YAML configuration as a replacement for the existing UI flow.
+Keep setup, unload, reload, platform forwarding, and device-registry cleanup consistent with current Home Assistant APIs. Do not introduce YAML configuration as a replacement for the existing UI flow. The options flow is an `OptionsFlowWithReload`; never add `add_update_listener` with it, since Home Assistant raises `ValueError` if both are used.
 
 ### Feed discovery and HTTP
 
@@ -111,6 +112,7 @@ Keep setup, unload, reload, platform forwarding, and device-registry cleanup con
 - Only the feeds the integration requests (`USED_FEEDS`) are read from `gbfs.json`; the rest are ignored. Their URLs must be absolute `http(s)` URLs with a host. When the discovery host is public, reject internal sub-feed hosts (required feed: `InvalidFeed`; optional feed: skip with a warning). URLs in messages, logs and diagnostics go through `sanitize_url`. Run `scripts/audit-feeds` after changing either rule.
 - Use Home Assistant's shared `aiohttp` client session; do not create an independent session for routine requests.
 - Preserve the existing request timeout and decoding behavior: the content type is ignored (feeds that return JSON with a non-JSON content-type header work), and a declared charset is honored only if its `codecs.lookup(...).name` is in `TEXT_CODECS`; anything else is read as UTF-8. Don't loosen this: decoders such as punycode, idna and unicode_escape take quadratic time or misread data, so a feed could stall the event loop. Parse with the standard `json` module, not Home Assistant's default orjson: it's much cheaper on adversarial input (a 32 MiB body of empty objects: 850 MB and 2 s, against 1,208 MB and 10 s) and no catalog feed parses differently. Keep it unless you measure again. It accepts `NaN`, `Infinity` and integers beyond 64 bits. Every response is capped at 32 MiB of decompressed bytes (`MAX_FEED_BYTES`): reject a larger `Content-Length` unread, and stop reading chunks once the cap is passed. An oversized response is `InvalidFeed`.
+- Every `UpdateFailed` needs a translation key with an `{error}` placeholder in the `exceptions` section of `strings.json`, `translations/en.json` and `translations/es.json`.
 - Map connection/HTTP failures and malformed or structurally invalid feed data to the existing `GbfsError` hierarchy. Avoid leaking raw implementation exceptions into config-flow or coordinator UX.
 - Never make requests to the outside network in unit tests; mock requests using `aioclient_mock`.
 
@@ -140,7 +142,7 @@ Pay particular attention to:
 
 ### Entities and registry behavior
 
-- Reuse the shared `GbfsEntity` base and `CoordinatorEntity` lifecycle.
+- Reuse the shared `GbfsEntity` base and `CoordinatorEntity` lifecycle. Both platforms set `PARALLEL_UPDATES = 0`, since the entities do no I/O.
 - Keep device identifiers scoped by config-entry ID and station ID to avoid collisions between different operators.
 - Keep unique IDs stable. Changing an entity's unique ID or device identifier is a migration-level change and must be deliberate.
 - Entity availability must reflect coordinator update success and whether that station is present in current coordinator data.
@@ -157,7 +159,8 @@ Pay particular attention to:
 3. Ensure optional entities are gated by actual feed capability rather than fabricated defaults. Detect it over the whole feed with `feed_statuses()` at platform setup, never per poll: `data` holds only the selected stations.
 4. Update relevant GBFS fixtures in `tests/fixtures/` and tests in the appropriate `tests/test_*.py` module.
 5. Update `strings.json`, `translations/en.json`, and `translations/es.json` with matching keys and placeholders.
-6. Update the Entities and Supported feeds documentation.
+6. Add an entry for the translation key to `icons.json`; descriptions set no `icon=`, and `tests/test_quality_scale.py` fails without the entry.
+7. Update the Entities and Supported feeds documentation.
 
 For new numeric measurements, choose Home Assistant device class, unit, and `state_class` only when semantically correct. Preserve `measurement` semantics for continuously measured numeric values where appropriate; do not assign measurement metadata to timestamps or categorical values.
 
