@@ -131,7 +131,7 @@ Pay particular attention to:
 
 - `GbfsCoordinator` owns system-wide station-status polling and cached station metadata.
 - Fetch `station_status.json` once per update, regardless of how many stations the user selected.
-- Preserve the default 60-second polling interval and respect a valid feed `ttl` when it is greater than the default, capped at `MAX_SCAN_INTERVAL` (900 seconds).
+- Preserve the default 60-second polling interval and respect a valid feed `ttl` when it is greater than the default, capped at `MAX_SCAN_INTERVAL` (300 seconds, the GBFS latency limit).
 - Keep transient network failures within Home Assistant's coordinator retry/backoff behavior.
 - Preserve diagnostics data such as raw station records and observed/published field names when changing the update pipeline.
 - Do not move network I/O into individual entities.

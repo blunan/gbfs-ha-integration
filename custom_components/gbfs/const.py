@@ -8,8 +8,8 @@ CONF_STATIONS = "stations"
 EXAMPLE_URL = "https://gbfs.mex.lyftbikes.com/gbfs/gbfs.json"
 
 DEFAULT_SCAN_INTERVAL = 60
-# Ceiling for a feed's ttl, so a bad value can't stop updates for days
-MAX_SCAN_INTERVAL = 900
+# GBFS says station_status should never be over 5 minutes old, so a longer (or bad) ttl is capped here
+MAX_SCAN_INTERVAL = 300
 
 FEED_STATION_INFORMATION = "station_information"
 FEED_STATION_STATUS = "station_status"

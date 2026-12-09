@@ -79,6 +79,6 @@ Counts for non-bicycle vehicles (scooters, mopeds, cars) are excluded. If a feed
 
 ## Server polling and traffic
 
-- **Routine updates:** Fetches `station_status.json` at most once every 60 seconds, or at the feed's reported `ttl` if longer, up to 15 minutes.
+- **Routine updates:** Fetches `station_status.json` at most once every 60 seconds, or at the feed's reported `ttl` if longer, up to 5 minutes.
 - **Startup:** Fetches `gbfs.json`, `station_information.json`, and optionally `system_information.json` and `vehicle_types.json`.
 - A single request updates all stations tracked from that feed.

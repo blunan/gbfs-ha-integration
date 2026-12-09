@@ -566,8 +566,7 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
             field for station in self.raw_status.values() for field in station
         }
 
-        # Respect a valid feed ttl, kept between the default and a ceiling so a
-        # bad value can't stall updates
+        # Respect a valid feed ttl, kept between the default and MAX_SCAN_INTERVAL
         if (ttl := _count(status.get("ttl"))) is not None:
             seconds = min(MAX_SCAN_INTERVAL, max(DEFAULT_SCAN_INTERVAL, ttl))
             interval = timedelta(seconds=seconds)

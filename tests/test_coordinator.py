@@ -533,14 +533,14 @@ async def test_coordinator_respects_larger_ttl(
 ) -> None:
     """If feed ttl is greater than 60s, the interval respects it."""
     status = load_json_fixture("station_status.json")
-    status["ttl"] = 300
+    status["ttl"] = 180
     mock_v2_feeds(aioclient_mock, overrides={"station_status": status})
 
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
 
     coordinator = config_entry.runtime_data
-    assert coordinator.update_interval == timedelta(seconds=300)
+    assert coordinator.update_interval == timedelta(seconds=180)
 
 
 async def test_feeds_served_as_text_plain(
@@ -845,20 +845,22 @@ async def test_setup_survives_bad_vehicle_type_fields(
 @pytest.mark.parametrize(
     ("ttl", "expected"),
     [
+        (299, 299),
         (300, 300),
         (300.0, 300),
-        (900, 900),
-        (3600, 900),
+        (301, 300),
+        (900, 300),
+        (3600, 300),
         (30, 60),
         (0, 60),
         # Valid but absurd: capped, and never an overflow
-        (10**14, 900),
+        (10**14, 300),
     ],
 )
 async def test_ttl_clamped(
     hass: HomeAssistant, aioclient_mock, config_entry, ttl: Any, expected: int
 ) -> None:
-    """A valid ttl sets the interval, clamped between 60 and 900 seconds."""
+    """A valid ttl sets the interval, clamped between 60 and 300 seconds."""
     status = load_json_fixture("station_status.json")
     status["ttl"] = ttl
     mock_v2_feeds(aioclient_mock, overrides={"station_status": status})
@@ -876,12 +878,12 @@ async def test_invalid_ttl_keeps_interval(
 ) -> None:
     """An invalid ttl leaves the interval as the previous poll set it."""
     status = load_json_fixture("station_status.json")
-    status["ttl"] = 300
+    status["ttl"] = 180
     mock_v2_feeds(aioclient_mock, overrides={"station_status": status})
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
     coordinator = config_entry.runtime_data
-    assert coordinator.update_interval == timedelta(seconds=300)
+    assert coordinator.update_interval == timedelta(seconds=180)
 
     status["ttl"] = ttl
     aioclient_mock.clear_requests()
@@ -890,7 +892,7 @@ async def test_invalid_ttl_keeps_interval(
     await hass.async_block_till_done()
 
     assert coordinator.last_update_success is True
-    assert coordinator.update_interval == timedelta(seconds=300)
+    assert coordinator.update_interval == timedelta(seconds=180)
     assert "Unexpected error" not in caplog.text
 
 
