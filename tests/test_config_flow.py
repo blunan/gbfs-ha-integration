@@ -12,7 +12,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.gbfs.config_flow import GbfsConfigFlow
 from custom_components.gbfs.const import CONF_STATIONS, CONF_URL, DOMAIN, EXAMPLE_URL
-from custom_components.gbfs.coordinator import async_fetch_stations
+from custom_components.gbfs.coordinator import async_fetch_json, async_fetch_stations
 from homeassistant import config_entries
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -565,7 +565,7 @@ async def test_stations_step_aborts_if_another_entry_took_the_feed(
 async def test_user_flow_aborts_if_another_entry_took_the_feed_while_fetching(
     hass: HomeAssistant, mock_feeds, holder: dict[str, Any]
 ) -> None:
-    """An entry added during the feed fetch is caught when the stations are chosen."""
+    """An entry added during the feed fetch ends the flow before the station form."""
 
     async def fetch_then_add(*args: Any, **kwargs: Any):
         result = await async_fetch_stations(*args, **kwargs)
@@ -577,11 +577,29 @@ async def test_user_flow_aborts_if_another_entry_took_the_feed_while_fetching(
         side_effect=fetch_then_add,
     ):
         result = await _start_user_flow(hass)
-    assert result["step_id"] == "stations"
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_STATIONS: ["1"]}
-    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+async def test_user_flow_aborts_if_another_entry_took_the_feed_during_the_name_fetch(
+    hass: HomeAssistant, mock_feeds
+) -> None:
+    """The system name is a second fetch, so the check follows it too."""
+
+    async def fetch_then_add(*args: Any, **kwargs: Any):
+        result = await async_fetch_json(*args, **kwargs)
+        MockConfigEntry(
+            domain=DOMAIN, data={CONF_URL: GBFS_URL}, unique_id=GBFS_URL
+        ).add_to_hass(hass)
+        return result
+
+    with patch(
+        "custom_components.gbfs.config_flow.async_fetch_json",
+        side_effect=fetch_then_add,
+    ):
+        result = await _start_user_flow(hass)
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"

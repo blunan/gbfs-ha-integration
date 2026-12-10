@@ -89,6 +89,9 @@ INTERNAL_HOSTS = [
     "192.168.1.10",
     "[fe80::1]",
     "[::ffff:127.0.0.1]",
+    # A zone ends the address's public claim, whatever the address is
+    "[2606:4700:4700::1111%25eth0]",
+    "[64:ff9b::8.8.8.8%25eth0]",
     "127.1",
     "2130706433",
     "0x7f.0.0.1",
@@ -262,6 +265,11 @@ def _requested(aioclient_mock) -> list[str]:
             id="only_separators",
         ),
         pytest.param(
+            "http://[64:ff9b::8.8.8.8%25eth0]/gbfs.json?key=x",
+            "http://[64:ff9b::8.8.8.8%25eth0]/gbfs.json?key=***",
+            id="zoned_ipv6_host",
+        ),
+        pytest.param(
             "https://gbfs.example.com/gbfs.json?==x",
             "https://gbfs.example.com/gbfs.json?=***",
             id="empty_key",
@@ -353,6 +361,11 @@ def test_sanitize_url_drops_line_breaks() -> None:
         "fe80::1",
         "fe80::1%eth0",
         "fc00::1",
+        # A zone is a local interface, so a global address with one isn't public
+        "2606:4700:4700::1111%eth0",
+        "2606:4700:4700::1111%1",
+        "64:ff9b::808:808%eth0",
+        "::ffff:8.8.8.8%eth0",
         "2001:db8::1",
         # IPv4 embedded in an IPv6 literal
         "::ffff:127.0.0.1",
@@ -437,6 +450,23 @@ def test_is_internal_host(host: str) -> None:
 )
 def test_is_public_host(host: str) -> None:
     assert _is_internal_host(host) is False
+
+
+@pytest.mark.parametrize(
+    ("url", "host"),
+    [
+        ("http://[2606:4700:4700::1111%25eth0]/gbfs.json", "2606:4700:4700::1111%eth0"),
+        ("http://[64:ff9b::8.8.8.8%25eth0]/gbfs.json", "64:ff9b::808:808%eth0"),
+        ("http://[fe80::1%25eth0]/gbfs.json", "fe80::1%eth0"),
+    ],
+)
+def test_zoned_ipv6_url_is_internal(url: str, host: str) -> None:
+    """A URL with a zone ("%25" escapes the "%") gives the guard the zoned host.
+
+    Without the zone rule, ipaddress would call the first two global.
+    """
+    assert feed_host(url) == host
+    assert _is_internal_host(host) is True
 
 
 @pytest.mark.parametrize("host", INTERNAL_HOSTS)

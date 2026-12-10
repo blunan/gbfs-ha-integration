@@ -172,6 +172,12 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
                     return self.async_abort(reason="already_configured")
                 if not (error := await self._async_load_feed(url)):
                     self._title = await self._async_system_name()
+                    # Another flow can take the feed during the fetches. Submitting
+                    # the stations checks again and prevents the duplicate; this
+                    # check skips a form that can only fail.
+                    self._abort_if_unique_id_configured()
+                    if self._configured_with_credentials(unique_id):
+                        return self.async_abort(reason="already_configured")
                     return await self.async_step_stations()
                 errors["base"] = error
 

@@ -20,6 +20,7 @@ from custom_components.gbfs.coordinator import (
     ebike_type_ids,
     localized_text,
     parse_timestamp,
+    published_fields,
     resolve_feeds,
 )
 from homeassistant.config_entries import ConfigEntryState
@@ -693,8 +694,9 @@ async def test_coordinator_setup(hass: HomeAssistant, mock_feeds, config_entry) 
     assert set(coordinator.raw_status) == {"1", "2", "3"}
     assert coordinator.raw_status["1"]["num_bikes_available"] == 9
     assert coordinator.station_name("1") == "Station Alpha"
-    assert "num_ebikes_available" not in coordinator.published_fields
-    assert "num_bikes_disabled" in coordinator.published_fields
+    fields = published_fields(coordinator.raw_status)
+    assert "num_ebikes_available" not in fields
+    assert "num_bikes_disabled" in fields
     # The feed has no vehicle types
     assert coordinator.ebike_types == set()
     # Feed ttl (10s) is less than default interval: stays at 60s

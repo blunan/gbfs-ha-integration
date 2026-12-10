@@ -119,6 +119,11 @@ def sanitize_url(url: str) -> str:
     return result if result.isprintable() else INVALID_URL
 
 
+def published_fields(raw_status: dict[str, dict[str, Any]]) -> set[str]:
+    """Return the field names any station publishes in a poll, for diagnostics."""
+    return {field for station in raw_status.values() for field in station}
+
+
 def _is_global(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """Return True if the address is public, including any IPv4 address it embeds.
 
@@ -126,12 +131,14 @@ def _is_global(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     when they embed a private address. It calls NAT64, IPv4-compatible and SIIT
     addresses global whatever they embed, and multicast and site-local ones
     global too, so those are handled here. The embedded IPv4 address gets every
-    check, multicast included.
+    check, multicast included. A zoned IPv6 literal (`...%eth0`) is never global:
+    a zone names a local interface, but ipaddress ignores it and calls
+    `64:ff9b::808:808%eth0` global.
     """
     if not address.is_global or address.is_multicast:
         return False
     if isinstance(address, ipaddress.IPv6Address):
-        if address.is_site_local:
+        if address.scope_id is not None or address.is_site_local:
             return False
         if any(address in network for network in EMBEDDED_IPV4_NETWORKS):
             return _is_global(ipaddress.IPv4Address(address.packed[-4:]))
@@ -649,11 +656,6 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
         self.station_info: dict[str, dict[str, Any]] = {}
         self.ebike_types: set[str] = set()
         self.raw_status: dict[str, dict[str, Any]] = {}
-
-    @property
-    def published_fields(self) -> set[str]:
-        """Field names any station publishes in the last poll, for diagnostics."""
-        return {field for station in self.raw_status.values() for field in station}
 
     def feed_statuses(self) -> dict[str, StationStatus]:
         """Parse every station of the last poll, selected or not.

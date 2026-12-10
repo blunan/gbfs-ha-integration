@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -15,7 +16,14 @@ from custom_components.gbfs.diagnostics import (
 )
 from homeassistant.core import HomeAssistant
 
-from .conftest import GBFS_URL, FeedText, load_json_fixture, mock_v2_feeds
+from .conftest import (
+    GBFS_URL,
+    FeedError,
+    FeedOverride,
+    FeedText,
+    load_json_fixture,
+    mock_v2_feeds,
+)
 
 
 async def test_diagnostics(hass: HomeAssistant, aioclient_mock, config_entry) -> None:
@@ -174,3 +182,61 @@ def test_json_safe_keeps_key_order() -> None:
 
     assert list(copy) == ["b", "a"]
     assert list(copy["a"]) == ["z", "y", "x"]
+
+
+@pytest.mark.parametrize(
+    "next_poll",
+    [
+        pytest.param({"ttl": 180, "extra": "x_new_field"}, id="new_data"),
+        pytest.param(FeedError(), id="failure"),
+    ],
+)
+async def test_diagnostics_come_from_one_poll(
+    hass: HomeAssistant,
+    aioclient_mock,
+    config_entry,
+    next_poll: dict[str, Any] | FeedError,
+) -> None:
+    """A poll that ends while the copy waits for a worker doesn't leak into the report.
+
+    The report must show the poll the copy was taken from: its station data,
+    published fields, interval and success flag.
+    """
+    mock_v2_feeds(aioclient_mock)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = config_entry.runtime_data
+    assert coordinator.update_interval is not None
+    assert coordinator.update_interval.total_seconds() == 60
+
+    if isinstance(next_poll, FeedError):
+        override: FeedOverride = next_poll
+    else:
+        status = load_json_fixture("station_status.json")
+        status["ttl"] = next_poll["ttl"]
+        status["data"]["stations"][0][next_poll["extra"]] = 1
+        override = status
+    run_job = hass.async_add_executor_job
+
+    # The poll ends before the job starts, so a job that reads the coordinator
+    # itself, or a value read after the await, both show the new poll
+    async def poll_then_job(target, *args):
+        aioclient_mock.clear_requests()
+        mock_v2_feeds(aioclient_mock, overrides={"station_status": override})
+        await coordinator.async_refresh()
+        return await run_job(target, *args)
+
+    with patch.object(hass, "async_add_executor_job", poll_then_job):
+        diagnostics = await async_get_config_entry_diagnostics(hass, config_entry)
+
+    # The poll did end during the report, and the coordinator moved on
+    if isinstance(next_poll, FeedError):
+        assert coordinator.last_update_success is False
+    else:
+        assert next_poll["extra"] in coordinator.raw_status["1"]
+        assert coordinator.update_interval.total_seconds() == 180
+    # The report is all from the poll before it
+    assert diagnostics["update_interval_seconds"] == 60
+    assert diagnostics["last_update_success"] is True
+    assert "x_new_field" not in diagnostics["published_fields"]
+    assert "x_new_field" not in diagnostics["station_status"]["1"]
