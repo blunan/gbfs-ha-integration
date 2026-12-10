@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 import json
 from pathlib import Path
 from typing import Any
 
+import aiohttp
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -119,19 +122,14 @@ MALFORMED_FEEDS = [
     ),
 ]
 
-# Valid for setup, which keeps going with no stations, but unusable for a flow
+# Valid for setup, which keeps going with no stations, but unusable for a flow, which
+# rejects the empty result of async_fetch_stations
 UNUSABLE_STATION_LISTS = [
     pytest.param({"station_information": {"data": {"stations": []}}}, id="empty_list"),
     pytest.param(
         {"station_information": {"data": {"stations": [{"name": "No ID"}, 5]}}},
         id="no_usable_records",
     ),
-]
-
-# Every payload a flow rejects: the malformed ones and the unusable lists
-INVALID_FEEDS = [
-    pytest.param(param.values[0], id=param.id)
-    for param in (*MALFORMED_FEEDS, *UNUSABLE_STATION_LISTS)
 ]
 
 
@@ -273,6 +271,14 @@ def small_feed_cap(monkeypatch) -> int:
         "custom_components.gbfs.coordinator.MAX_FEED_BYTES", SMALL_FEED_CAP
     )
     return SMALL_FEED_CAP
+
+
+@pytest.fixture
+async def fetch_session(aioclient_mock) -> AsyncGenerator[aiohttp.ClientSession]:
+    """A client session served by aioclient_mock, for tests that need no hass."""
+    session = aioclient_mock.create_session(asyncio.get_running_loop())
+    yield session
+    await session.close()
 
 
 @pytest.fixture

@@ -195,6 +195,7 @@ For new numeric measurements, choose Home Assistant device class, unit, and `sta
 - HTTP interactions must be mocked with the repository's `aioclient_mock` fixtures. The exception: when the mock can't reproduce the behavior under test (streaming, compression, a `Content-Length` sent before the body), a test may run a local `aiohttp_server` on loopback with `socket_enabled`.
 - Reuse the existing GBFS 1.x/2.x and GBFS 3.0 fixture patterns (`mock_feeds`, `mock_feeds_v3`, and `config_entry`) where applicable.
 - Add regression tests for bug fixes; do not rely only on manual Home Assistant testing.
+- Put a value matrix in the unit test of the function that handles it; an end-to-end test through `hass` keeps one case per branch or stage. Fetch tests that need only a client session use the `fetch_session` fixture, not `hass`.
 - Cover version-specific parsing, missing/optional fields, malformed data, timestamps, language selection, TTL behavior, coordinator failures, and entity availability when relevant.
 
 ## Code style

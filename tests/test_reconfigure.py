@@ -22,7 +22,6 @@ from homeassistant.setup import async_setup_component
 from .conftest import (
     DISCOVERY_PATH_V3,
     GBFS_URL,
-    INVALID_FEEDS,
     ORIGIN,
     FeedError,
     FeedOverride,
@@ -243,15 +242,19 @@ async def test_cannot_connect(
     assert config_entry.unique_id == GBFS_URL
 
 
-@pytest.mark.parametrize("overrides", INVALID_FEEDS)
-async def test_invalid_feed(
-    hass: HomeAssistant,
-    aioclient_mock,
-    config_entry,
-    overrides: dict[str, FeedOverride],
+async def test_feed_without_usable_stations(
+    hass: HomeAssistant, aioclient_mock, config_entry
 ) -> None:
-    """A malformed feed, or one with no stations, shows invalid_feed."""
-    mock_v2_feeds(aioclient_mock, base_url=NEW_ORIGIN, overrides=overrides)
+    """A feed with no usable station shows invalid_feed.
+
+    test_not_gbfs covers a document that isn't GBFS; the malformed payloads are
+    tested on async_fetch_stations.
+    """
+    mock_v2_feeds(
+        aioclient_mock,
+        base_url=NEW_ORIGIN,
+        overrides={"station_information": {"data": {"stations": []}}},
+    )
 
     result = await _submit_url(hass, config_entry, f"{NEW_ORIGIN}/gbfs/gbfs.json")
 
@@ -362,17 +365,18 @@ LEGACY_NEW_URL = f"https://user:{PASSWORD}@new.example.com/gbfs/3.0/gbfs.json"
         ),
     ],
 )
-@pytest.mark.parametrize("stations_lost", [False, True], ids=["all_kept", "lost"])
 async def test_another_entry_takes_the_feed_while_fetching(
     hass: HomeAssistant,
     aioclient_mock,
     config_entry,
     other: dict[str, Any],
-    stations_lost: bool,
 ) -> None:
-    """An entry added during the fetch stops the reconfigure, with no duplicate ID."""
-    overrides = _new_feed_stations("1") if stations_lost else None
-    mock_v3_feeds(aioclient_mock, base_url=NEW_ORIGIN, overrides=overrides)
+    """An entry added during the fetch stops the reconfigure, with no duplicate ID.
+
+    A feed that drops stations makes the same check;
+    test_feed_taken_while_choosing_stations covers the one on the stations form.
+    """
+    mock_v3_feeds(aioclient_mock, base_url=NEW_ORIGIN)
     holder = MockConfigEntry(domain=DOMAIN, **other)
 
     async def fetch_then_add(*args: Any, **kwargs: Any):
@@ -445,16 +449,17 @@ async def test_another_entry_with_other_feed_is_no_duplicate(
 # --- the internal-address guard ---
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "169.254.169.254", "10.0.0.1"])
-@pytest.mark.parametrize("feed", ["station_information", "station_status"])
 async def test_internal_sub_feed_is_rejected(
-    hass: HomeAssistant, aioclient_mock, config_entry, feed: str, host: str
+    hass: HomeAssistant, aioclient_mock, config_entry
 ) -> None:
-    """A public feed can't point a required feed at an internal host."""
+    """A public feed can't point a required feed at an internal host.
+
+    The hosts and feeds the guard rejects are tested on resolve_feeds.
+    """
     discovery = load_json_fixture("gbfs_v3.json")
     for item in discovery["data"]["feeds"]:
-        if item["name"] == feed:
-            item["url"] = f"http://{host}/gbfs/3.0/{feed}.json"
+        if item["name"] == "station_status":
+            item["url"] = "http://169.254.169.254/gbfs/3.0/station_status.json"
     mock_v3_feeds(aioclient_mock, base_url=NEW_ORIGIN, overrides={"gbfs": discovery})
 
     result = await _submit_url(hass, config_entry, NEW_URL)

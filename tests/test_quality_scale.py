@@ -116,28 +116,20 @@ def test_es_419_matches_es() -> None:
 
 
 async def test_es_419_translations_load(hass: HomeAssistant) -> None:
-    """Home Assistant doesn't fall back from es-419 to es, so es-419 needs its own file."""
-    prefix = f"component.{DOMAIN}"
-    expected = {
-        "entity": (f"{prefix}.entity.sensor.bikes_available.name", "Bicis disponibles"),
-        "config": (
-            f"{prefix}.config.error.no_stations",
-            "Selecciona al menos una estación",
-        ),
-        "options": (
-            f"{prefix}.options.error.no_stations",
-            "Selecciona al menos una estación",
-        ),
-        "exceptions": (
-            f"{prefix}.exceptions.cannot_connect.message",
-            "No se pudo conectar al feed: {error}",
-        ),
-    }
-    for category, (key, text) in expected.items():
-        translations = await translation.async_get_translations(
-            hass, "es-419", category, {DOMAIN}
-        )
-        assert translations[key] == text
+    """Home Assistant loads es-419 as the Spanish text, not as the English fallback.
+
+    It doesn't fall back from es-419 to es, so es-419 needs its own file; without
+    it every key reads as English. The file's presence is checked above.
+    """
+    for category in ("entity", "config", "options", "exceptions"):
+        english, spanish, latin_american = [
+            await translation.async_get_translations(hass, language, category, {DOMAIN})
+            for language in ("en", "es", "es-419")
+        ]
+
+        assert english, category
+        assert latin_american == spanish, category
+        assert all(latin_american[key] != english[key] for key in english), category
 
 
 def test_exceptions_carry_the_error_detail() -> None:

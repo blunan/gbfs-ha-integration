@@ -15,7 +15,6 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from .conftest import (
-    MALFORMED_FEEDS,
     FeedError,
     FeedOverride,
     FeedText,
@@ -30,9 +29,8 @@ from .conftest import (
     [
         (FeedError(500), "station_status.json: 500"),
         (FeedText("{not json", content_type="application/json"), "Invalid JSON in"),
-        (FeedText("[]", content_type="application/json"), "Unexpected response in"),
     ],
-    ids=["http_500", "invalid_json", "top_level_list"],
+    ids=["http_500", "invalid_json"],
 )
 async def test_setup_retry_when_first_refresh_fails(
     hass: HomeAssistant,
@@ -55,23 +53,20 @@ async def test_setup_retry_when_first_refresh_fails(
     assert hass.states.get("sensor.station_alpha_bikes_available") is None
 
 
-@pytest.mark.parametrize(("overrides", "message"), MALFORMED_FEEDS)
 async def test_setup_retry_when_station_information_unusable(
-    hass: HomeAssistant,
-    aioclient_mock,
-    config_entry,
-    caplog,
-    overrides: dict[str, FeedOverride],
-    message: str,
+    hass: HomeAssistant, aioclient_mock, config_entry, caplog
 ) -> None:
-    """Malformed discovery or station metadata is a mapped error, so setup retries."""
-    mock_v2_feeds(aioclient_mock, overrides=overrides)
+    """Malformed station metadata is a mapped error, so setup retries.
+
+    Which payloads are malformed is tested on async_fetch_stations.
+    """
+    mock_v2_feeds(aioclient_mock, overrides={"station_information": {}})
 
     assert not await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
 
     assert config_entry.state is ConfigEntryState.SETUP_RETRY
-    assert message in caplog.text
+    assert "Malformed station_information.json: 'data'" in caplog.text
     assert "Unexpected error" not in caplog.text
 
 

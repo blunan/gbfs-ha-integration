@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -11,7 +12,13 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.gbfs.config_flow import GbfsConfigFlow
-from custom_components.gbfs.const import CONF_STATIONS, CONF_URL, DOMAIN, EXAMPLE_URL
+from custom_components.gbfs.const import (
+    CONF_STATIONS,
+    CONF_URL,
+    DOMAIN,
+    EXAMPLE_URL,
+    FEED_SYSTEM_INFORMATION,
+)
 from custom_components.gbfs.coordinator import async_fetch_json, async_fetch_stations
 from homeassistant import config_entries
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryState
@@ -20,10 +27,10 @@ from homeassistant.data_entry_flow import FlowResultType
 
 from .conftest import (
     DISCOVERY_PATH,
+    FEED_BASE_V3,
     FEED_PATH,
     GBFS_URL,
     GBFS_URL_V3,
-    INVALID_FEEDS,
     ORIGIN,
     FeedError,
     FeedOverride,
@@ -240,12 +247,18 @@ async def test_options_flow_v3(
     ]
 
 
-@pytest.mark.parametrize("overrides", INVALID_FEEDS)
-async def test_invalid_feed_payloads(
-    hass: HomeAssistant, aioclient_mock, overrides: dict[str, FeedOverride]
+async def test_feed_without_usable_stations(
+    hass: HomeAssistant, aioclient_mock
 ) -> None:
-    """Malformed or unusable payloads show invalid_feed instead of raising."""
-    mock_v2_feeds(aioclient_mock, overrides=overrides)
+    """A feed with no usable station shows invalid_feed: there is nothing to pick.
+
+    The payloads that raise InvalidFeed are tested on async_fetch_stations;
+    test_invalid_feed shows the flow maps it.
+    """
+    mock_v2_feeds(
+        aioclient_mock,
+        overrides={"station_information": {"data": {"stations": []}}},
+    )
 
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
@@ -368,42 +381,48 @@ async def test_options_flow_entry_not_loaded(
     assert set(config_entry.runtime_data.data) == {"3"}
 
 
-@NOT_LOADED_STATES
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        {"gbfs": FeedError(exc=aiohttp.ClientError("boom"))},
-        {"station_information": FeedError(500)},
-        {"station_information": FeedError(exc=TimeoutError())},
-    ],
-    ids=["gbfs", "station_information_500", "station_information_timeout"],
-)
+# A retrying entry is the one whose selection may need fixing. The flow doesn't read
+# the state, and test_options_flow_entry_not_loaded runs it in each.
 async def test_options_flow_cannot_connect(
-    hass: HomeAssistant,
-    aioclient_mock,
-    config_entry,
-    state: ConfigEntryState,
-    overrides: dict[str, FeedOverride],
+    hass: HomeAssistant, aioclient_mock, config_entry
 ) -> None:
     """An unreachable feed aborts the flow."""
-    await _set_up_state(hass, aioclient_mock, config_entry, state, overrides)
+    await _set_up_state(
+        hass,
+        aioclient_mock,
+        config_entry,
+        ConfigEntryState.SETUP_RETRY,
+        {"gbfs": FeedError(exc=aiohttp.ClientError("boom"))},
+    )
 
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "cannot_connect"
 
 
-@NOT_LOADED_STATES
-@pytest.mark.parametrize("overrides", INVALID_FEEDS)
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"station_information": {}}, id="malformed"),
+        pytest.param(
+            {"station_information": {"data": {"stations": []}}}, id="no_stations"
+        ),
+    ],
+)
 async def test_options_flow_invalid_feed(
     hass: HomeAssistant,
     aioclient_mock,
     config_entry,
-    state: ConfigEntryState,
     overrides: dict[str, FeedOverride],
 ) -> None:
-    """A malformed payload, or one with no usable stations, aborts the flow."""
-    await _set_up_state(hass, aioclient_mock, config_entry, state, overrides)
+    """A malformed payload, or one with no usable stations, aborts the flow.
+
+    The two come from different branches of the flow; which payloads are malformed
+    is tested on async_fetch_stations.
+    """
+    await _set_up_state(
+        hass, aioclient_mock, config_entry, ConfigEntryState.SETUP_RETRY, overrides
+    )
 
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     assert result["type"] is FlowResultType.ABORT
@@ -662,6 +681,8 @@ async def test_stations_step_ignored_entry_is_replaced(
 # --- the entry title ---
 
 HOST = "gbfs.example.com"
+SYSTEM_INFORMATION_URL = f"{ORIGIN}{FEED_PATH}/system_information.json"
+SYSTEM_INFORMATION_URL_V3 = f"{FEED_BASE_V3}/system_information.json"
 
 
 async def _title(hass: HomeAssistant, url: str) -> str:
@@ -677,12 +698,46 @@ async def _title(hass: HomeAssistant, url: str) -> str:
 @pytest.mark.parametrize(
     ("override", "title"),
     [
-        pytest.param(FeedError(500), HOST, id="http_500"),
-        pytest.param(FeedError(exc=TimeoutError()), HOST, id="timeout"),
-        pytest.param(FeedText("not json"), HOST, id="invalid_json"),
-        pytest.param(FeedText("[]", "application/json"), HOST, id="list"),
-        pytest.param(FeedText("null", "application/json"), HOST, id="null"),
-        pytest.param(FeedText("7", "application/json"), HOST, id="number"),
+        pytest.param({"data": {"name": "Citi Bike"}}, "Citi Bike", id="system_name"),
+        pytest.param(FeedError(500), HOST, id="host_fallback"),
+    ],
+)
+async def test_title(
+    hass: HomeAssistant, aioclient_mock, override: FeedOverride, title: str
+) -> None:
+    """The entry is titled with the system name, or with the host if it is unusable.
+
+    The cases of what makes a name unusable are in test_system_name.
+    """
+    mock_v2_feeds(aioclient_mock, overrides={"system_information": override})
+
+    assert await _title(hass, GBFS_URL) == title
+
+
+@pytest.fixture
+def system_name(monkeypatch: pytest.MonkeyPatch, fetch_session: aiohttp.ClientSession):
+    """Call the flow's _async_system_name for a url and feed list, without a hass."""
+    monkeypatch.setattr(
+        "custom_components.gbfs.config_flow.async_get_clientsession",
+        lambda hass: fetch_session,
+    )
+
+    async def call(feeds: dict[str, str] | None = None, url: str = GBFS_URL) -> str:
+        flow = GbfsConfigFlow()
+        flow.hass = SimpleNamespace(config=SimpleNamespace(language="en"))
+        flow._url = url
+        flow._feeds = feeds or {}
+        return await flow._async_system_name()
+
+    return call
+
+
+@pytest.mark.parametrize(
+    ("override", "title"),
+    [
+        # One failure of each kind _async_system_name catches
+        pytest.param(FeedError(500), HOST, id="cannot_connect"),
+        pytest.param(FeedText("not json"), HOST, id="invalid_feed"),
         pytest.param({"data": []}, HOST, id="data_list"),
         pytest.param({"data": None}, HOST, id="data_null"),
         pytest.param({}, HOST, id="no_data"),
@@ -695,13 +750,18 @@ async def _title(hass: HomeAssistant, url: str) -> str:
         pytest.param({"data": {"name": "  Citi Bike  "}}, "Citi Bike", id="padded"),
     ],
 )
-async def test_title(
-    hass: HomeAssistant, aioclient_mock, override: FeedOverride, title: str
+async def test_system_name(
+    aioclient_mock, system_name, override: FeedOverride, title: str
 ) -> None:
-    """A system name that is missing, unusable or blank leaves the host as title."""
+    """A system name that is missing, unusable or blank leaves the host as title.
+
+    A failed fetch is one case for each error it raises: which requests and bodies
+    fail is tested on async_fetch_json.
+    """
     mock_v2_feeds(aioclient_mock, overrides={"system_information": override})
 
-    assert await _title(hass, GBFS_URL) == title
+    feeds = {FEED_SYSTEM_INFORMATION: SYSTEM_INFORMATION_URL}
+    assert await system_name(feeds) == title
 
 
 @pytest.mark.parametrize(
@@ -717,30 +777,32 @@ async def test_title(
         ),
     ],
 )
-async def test_title_v3(
-    hass: HomeAssistant, aioclient_mock, name: Any, title: str
+async def test_system_name_v3(
+    aioclient_mock, system_name, name: Any, title: str
 ) -> None:
     """GBFS 3.0 names, a list of translations, follow the same rules."""
     information = load_json_fixture("system_information_v3.json")
     information["data"]["name"] = name
     mock_v3_feeds(aioclient_mock, overrides={"system_information": information})
 
-    assert await _title(hass, GBFS_URL_V3) == title
+    feeds = {FEED_SYSTEM_INFORMATION: SYSTEM_INFORMATION_URL_V3}
+    assert await system_name(feeds, GBFS_URL_V3) == title
 
 
-async def test_title_host_comes_from_the_parser_aiohttp_uses(
-    hass: HomeAssistant,
-) -> None:
+async def test_system_name_without_the_feed_is_the_host(system_name) -> None:
+    """A feed that doesn't publish system_information has no name to fetch."""
+    assert await system_name({}) == HOST
+
+
+async def test_title_host_comes_from_the_parser_aiohttp_uses(system_name) -> None:
     """The fallback names the host aiohttp would connect to, or GBFS if none."""
-    flow = GbfsConfigFlow()
-    flow.hass = hass
     # urlparse reads this authority as evil.example; yarl, as aiohttp does, rejects it
-    flow._url = "https://gbfs.example.com\\@evil.example/gbfs.json"
+    assert (
+        await system_name(url="https://gbfs.example.com\\@evil.example/gbfs.json")
+        == "GBFS"
+    )
 
-    assert await flow._async_system_name() == "GBFS"
-
-    flow._url = "https://Gbfs.Example.com:8443/gbfs.json"
-    assert await flow._async_system_name() == HOST
+    assert await system_name(url="https://Gbfs.Example.com:8443/gbfs.json") == HOST
 
 
 # --- the options flow, on an unexpected error ---
