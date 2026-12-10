@@ -13,6 +13,7 @@ from scripts.audit_feeds import (
     MAX_WAIT,
     _retry_after_seconds,
     audit_system,
+    read_catalog,
     read_discovery,
 )
 
@@ -42,13 +43,13 @@ def test_retry_after_seconds(header: str, expected: int) -> None:
 
 
 class FakeFetcher:
-    """Serves one gbfs.json body."""
+    """Serves one gbfs.json body as the real fetcher does, in a bytearray."""
 
     def __init__(self, body: bytes, charset: str | None = None) -> None:
-        self.body = body
+        self.body = bytearray(body)
         self.charset = charset
 
-    async def fetch(self, url: str, max_bytes: int = 0) -> tuple[bytes, str | None]:
+    async def fetch(self, url: str, max_bytes: int = 0) -> tuple[bytearray, str | None]:
         return self.body, self.charset
 
 
@@ -204,8 +205,20 @@ def test_named_ignores_unrelated_feeds_and_junk() -> None:
 
 async def test_fetch_failure_is_the_error() -> None:
     class Failing:
-        async def fetch(self, url: str, max_bytes: int = 0) -> tuple[bytes, None]:
+        async def fetch(self, url: str, max_bytes: int = 0) -> tuple[bytearray, None]:
             raise ValueError("HTTP 404")
 
     result = await audit_system(Failing(), "sys", URL)
     assert result.error == "HTTP 404"
+
+
+def test_read_catalog_skips_rows_without_a_url() -> None:
+    """A short row or a blank URL is skipped instead of stopping the audit."""
+    rows = (
+        "System ID,Name,Auto-Discovery URL\n"
+        "a,Kept,  https://a.example/gbfs.json \n"
+        "b,Short\n"
+        "c,Blank,   \n"
+    )
+
+    assert read_catalog(rows) == [("a (Kept)", "https://a.example/gbfs.json")]

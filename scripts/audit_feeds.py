@@ -144,13 +144,13 @@ class Fetcher:
         self.total = asyncio.Semaphore(CONNECTIONS)
         self.hosts: collections.defaultdict[str, Host] = collections.defaultdict(Host)
 
-    async def get(self, url: str) -> bytes:
+    async def get(self, url: str) -> bytearray:
         """Return the body of url; raise ValueError with the reason on failure."""
         return (await self.fetch(url))[0]
 
     async def fetch(
         self, url: str, max_bytes: int = MAX_BYTES
-    ) -> tuple[bytes, str | None]:
+    ) -> tuple[bytearray, str | None]:
         """Return the body of url and its charset; raise ValueError on failure.
 
         A body over max_bytes raises TooLarge.
@@ -176,7 +176,7 @@ class Fetcher:
 
     async def _request(
         self, url: str, host: Host, max_bytes: int
-    ) -> tuple[bytes, str | None] | None:
+    ) -> tuple[bytearray, str | None] | None:
         """Return the body and charset, or None after an HTTP 429 (which pauses the host)."""
         async with self.total:
             try:
@@ -193,7 +193,8 @@ class Fetcher:
                         body += chunk
                         if len(body) > max_bytes:
                             raise TooLarge("response too large")
-                    return bytes(body), resp.charset
+                    # Not copied: a bytes copy of a body near the cap doubles the peak
+                    return body, resp.charset
             except (aiohttp.ClientError, TimeoutError) as err:
                 # The text of aiohttp errors holds the URL, which can hold a key
                 raise ValueError(type(err).__name__) from None
@@ -247,7 +248,9 @@ def _parse_seconds(parse: Any, text: str) -> tuple[Any, str | None, float]:
     return value, None, time.perf_counter() - start
 
 
-def check_body(feed: str, url: str, body: bytes, charset: str | None) -> Body:
+def check_body(
+    feed: str, url: str, body: bytes | bytearray, charset: str | None
+) -> Body:
     """Measure a body, parse it as the integration does and compare the parsers.
 
     Text and parse trees can be 100 MB each for a big body, and many bodies are in
@@ -308,7 +311,7 @@ async def audit_bodies(
 
 
 def read_discovery(
-    body: bytes, charset: str | None
+    body: bytes | bytearray, charset: str | None
 ) -> tuple[dict[str, Any], None] | tuple[None, str]:
     """Read gbfs.json as async_fetch_json does; return the document or the error."""
     try:
@@ -325,7 +328,7 @@ def read_discovery(
     return data, None
 
 
-def lenient_read(body: bytes) -> dict[str, Any] | None:
+def lenient_read(body: bytes | bytearray) -> dict[str, Any] | None:
     """The JSON object in body read as json.loads reads bytes, or None.
 
     Only used after read_discovery failed, so the extra parse of a body of up to
@@ -394,10 +397,11 @@ def read_catalog(rows: str) -> list[tuple[str, str]]:
     """Return (system, discovery URL) for every catalog row that has a URL."""
     reader = csv.DictReader(io.StringIO(rows))
     column = next(c for c in reader.fieldnames or [] if "Auto-Discovery" in c)
+    # A short row has no value for the column: DictReader gives None
     return [
-        (f"{row.get('System ID', '')} ({row.get('Name', '')})", row[column].strip())
+        (f"{row.get('System ID', '')} ({row.get('Name', '')})", url)
         for row in reader
-        if row[column].strip()
+        if (url := (row.get(column) or "").strip())
     ]
 
 
