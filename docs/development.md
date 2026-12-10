@@ -28,10 +28,10 @@ With Docker but without the dev container, run the linters, type check and tests
 ```sh
 docker run --rm -v "$PWD:/src:ro" -w /work mcr.microsoft.com/devcontainers/python:3.14-trixie sh -c '
   tar -C /src --exclude=.git --exclude=.venv --exclude=.venv-docs -cf - . | tar -xf - &&
-  scripts/setup && ruff check . && ruff format --check . && mypy && scripts/test'
+  scripts/setup && ruff check . && ruff format --check . && python3 -m mypy && scripts/test'
 ```
 
-`ruff check` and `ruff format --check` only report problems; `scripts/lint` fixes them in the dev container. `mypy` has no fixer: fix the types in source.
+`ruff check` and `ruff format --check` only report problems; `scripts/lint` fixes them in the dev container. `python3 -m mypy` has no fixer: fix the types in source.
 
 ### Local toolchain
 
@@ -117,7 +117,7 @@ Code style is enforced via Ruff and types via mypy; both are configured in `pypr
 
 - **Rule sets:** Pyflakes (`F`), pycodestyle (`E`, `W`), isort (`I`), flake8-bugbear (`B`), flake8-simplify (`SIM`), and pyupgrade (`UP`) targeting Python 3.14.
 - **Formatting:** Handled automatically by `ruff format`.
-- **Types:** `mypy --strict` checks `custom_components/gbfs`. Run `mypy` on its own or as part of `scripts/lint`. It has no fixer, so fix the types in source. Don't add blanket ignores; use a per-line `# type: ignore[code]` only with a comment saying why no real fix exists. mypy rejects an ignore without a code.
+- **Types:** `mypy --strict` checks `custom_components/gbfs` and `scripts/`. Run it as `python3 -m mypy`, on its own or through `scripts/lint`: in the dev container image, `/usr/local/py-utils/bin` comes before `/usr/local/bin` on `PATH`, so a bare `mypy` runs the image's copy instead of the version pinned in `requirements.txt`. mypy has no fixer, so fix the types in source. Don't add blanket ignores; use a per-line `# type: ignore[code]` only with a comment saying why no real fix exists. mypy rejects an ignore without a code.
 - **Indentation:** 4 spaces for Python; 2 spaces for JSON, YAML, and TOML; LF line endings.
 - **Commits:** Use [Conventional Commits](https://www.conventionalcommits.org/), such as `fix:`, `docs:`, or `chore(deps):`. A pull request's title decides the next version; see the [release process](#release-process).
 
@@ -125,7 +125,7 @@ Run `scripts/lint` before committing changes.
 
 ## Testing
 
-The test suite runs on pytest using `pytest-homeassistant`. All HTTP requests are mocked via `aioclient_mock`; tests make no real network calls.
+The test suite runs on pytest using `pytest-homeassistant`. All HTTP requests are mocked via `aioclient_mock`; tests make no real network calls. Run them through `scripts/test`, never a bare `pytest`, which in the dev container image runs the image's copy instead of the pinned one.
 
 ```sh
 scripts/test                        # Run entire test suite
@@ -204,7 +204,7 @@ GitHub Actions runs these workflows:
 
 | Workflow | Trigger | Description |
 |---|---|---|
-| **Test** (`test.yml`) | Pull requests, pushes to `main`, manual runs | Runs the Ruff linter, formatting checks, the `mypy` strict type check, and the full pytest suite on Python 3.14. Installs only releases at least 14 days old. |
+| **Test** (`test.yml`) | Pull requests, pushes to `main`, manual runs | Runs the Ruff linter, formatting checks, the strict type check (`python3 -m mypy`), and the full pytest suite (`scripts/test`) on Python 3.14. Installs only releases at least 14 days old. |
 | **Validate** (`validate.yml`) | Pull requests, pushes to `main`, daily schedule, manual runs | Runs Home Assistant `hassfest` validation and HACS repository checks. |
 | **Docs** (`docs.yml`) | Pull requests, pushes to `main` that change the docs site, manual runs | Runs `mkdocs build --strict`. Runs on `main` also deploy the site to GitHub Pages. |
 | **Release** (`release.yml`) | Pushes to `main` | Runs release-please, which keeps the release pull request up to date and, once it's merged, tags the version and publishes the GitHub release. |
