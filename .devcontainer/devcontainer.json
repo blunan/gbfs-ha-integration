@@ -9,24 +9,13 @@
       "label": "Home Assistant - GBFS Dev"
     }
   },
-  "mounts": [
-    "source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind",
-    "source=${localEnv:HOME}/.claude.json,target=/home/vscode/.claude.json,type=bind"
-  ],
-  "features": {
-    // Needed by the claude-code feature, which installs the CLI with npm; the integration itself doesn't use Node.
-    "ghcr.io/devcontainers/features/node:2": {},
-    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {}
-  },
-  "initializeCommand": "mkdir -p \"${localEnv:HOME}/.claude\" && touch \"${localEnv:HOME}/.claude.json\"",
-  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y tmux && scripts/setup",
+  "postCreateCommand": "scripts/setup",
   "customizations": {
     "vscode": {
       "extensions": [
         "eamodio.gitlens",
         "ms-python.python",
         "charliermarsh.ruff",
-        "anthropic.claude-code",
         "editorConfig.EditorConfig",
         "gitHub.vscode-github-actions"
       ],
