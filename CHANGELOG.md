@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.1](https://github.com/blunan/gbfs-ha-integration/compare/v0.3.0...v0.3.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* build diagnostics from one poll and reject zoned IPv6 literals ([#54](https://github.com/blunan/gbfs-ha-integration/issues/54)) ([6163c66](https://github.com/blunan/gbfs-ha-integration/commit/6163c66a8298f8a7ffa86a833ff96f97a46b6223))
+* close embedded-multicast and URL-masking gaps ([#49](https://github.com/blunan/gbfs-ha-integration/issues/49)) ([6163c66](https://github.com/blunan/gbfs-ha-integration/commit/6163c66a8298f8a7ffa86a833ff96f97a46b6223))
+* decode padded UTF-16 and UTF-32 feeds and keep diagnostics valid JSON ([#48](https://github.com/blunan/gbfs-ha-integration/issues/48)) ([6163c66](https://github.com/blunan/gbfs-ha-integration/commit/6163c66a8298f8a7ffa86a833ff96f97a46b6223))
+* re-check duplicate feeds before creating or moving an entry ([#50](https://github.com/blunan/gbfs-ha-integration/issues/50)) ([6163c66](https://github.com/blunan/gbfs-ha-integration/commit/6163c66a8298f8a7ffa86a833ff96f97a46b6223))
+* show Spanish to es-419 users ([#47](https://github.com/blunan/gbfs-ha-integration/issues/47)) ([6163c66](https://github.com/blunan/gbfs-ha-integration/commit/6163c66a8298f8a7ffa86a833ff96f97a46b6223))
+
 ## [0.3.0](https://github.com/blunan/gbfs-ha-integration/compare/v0.2.1...v0.3.0) (2026-12-09)
 
 
