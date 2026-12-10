@@ -23,6 +23,7 @@ from custom_components.gbfs.const import (
     InvalidFeed,
 )
 from custom_components.gbfs.coordinator import (
+    REQUEST_TIMEOUT,
     _is_internal_host,
     async_fetch_json,
     feed_host,
@@ -34,7 +35,6 @@ from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .conftest import (
     DISCOVERY_PATH,
@@ -738,7 +738,7 @@ def test_resolve_feeds_ignores_entries_that_are_not_objects(
     ],
 )
 async def test_fetch_json_error_messages(
-    hass: HomeAssistant,
+    fetch_session: aiohttp.ClientSession,
     aioclient_mock,
     mock: FeedOverride,
     error: type[Exception],
@@ -748,15 +748,36 @@ async def test_fetch_json_error_messages(
     mock_v2_feeds(aioclient_mock, overrides={"gbfs": mock})
 
     with pytest.raises(error) as err:
-        await async_fetch_json(async_get_clientsession(hass), GBFS_URL)
+        await async_fetch_json(fetch_session, GBFS_URL)
     assert str(err.value) == message
     # The original error holds the raw URL, so it isn't chained
     assert err.value.__cause__ is None
     assert err.value.__suppress_context__ or err.value.__context__ is None
 
 
+async def test_fetch_json_sets_the_request_timeout(
+    fetch_session: aiohttp.ClientSession,
+    aioclient_mock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A feed that never answers is cut off, not awaited."""
+    mock_v2_feeds(aioclient_mock)
+    sent: dict[str, Any] = {}
+    get = fetch_session.get
+
+    def spy(url: str, **kwargs: Any):
+        sent.update(kwargs)
+        return get(url, **kwargs)
+
+    monkeypatch.setattr(fetch_session, "get", spy)
+
+    await async_fetch_json(fetch_session, GBFS_URL)
+
+    assert sent["timeout"] is REQUEST_TIMEOUT
+
+
 async def test_fetch_json_connector_error_names_host_not_url(
-    hass: HomeAssistant, aioclient_mock
+    fetch_session: aiohttp.ClientSession, aioclient_mock
 ) -> None:
     """A connection failure names the host and port, which are safe to show."""
     key = ConnectionKey("gbfs.example.com", 443, True, True, None, None, None)
@@ -764,7 +785,7 @@ async def test_fetch_json_connector_error_names_host_not_url(
     mock_v2_feeds(aioclient_mock, overrides={"gbfs": FeedError(exc=error)})
 
     with pytest.raises(CannotConnect, match=r"gbfs\.example\.com:443") as err:
-        await async_fetch_json(async_get_clientsession(hass), GBFS_URL)
+        await async_fetch_json(fetch_session, GBFS_URL)
     assert str(err.value).startswith(f"Error querying {GBFS_URL}: Cannot connect")
 
 
@@ -1354,7 +1375,43 @@ def _assert_no_secrets(text: str) -> None:
     assert SECRET not in text
 
 
+# Every message is built in async_fetch_json and the stages only forward it, so each
+# failure mode is tested there. The stages below keep one mode per exception type:
+# a CannotConnect whose aiohttp text holds the whole URL, so a stage that logged or
+# chained the raw error would leak, and an InvalidFeed raised while the parser's
+# error is handled.
+STAGE_MODES = ["client_error_with_url", "invalid_json"]
+
+
 @pytest.mark.parametrize("mode", FAILURE_MODES)
+async def test_fetch_json_failure_has_no_credentials(
+    fetch_session: aiohttp.ClientSession,
+    aioclient_mock,
+    caplog: pytest.LogCaptureFixture,
+    mode: str,
+) -> None:
+    """Whatever fails, the error names the feed without credentials, unchained."""
+    caplog.set_level(logging.DEBUG)
+    mock_v3_feeds(
+        aioclient_mock,
+        overrides={"gbfs": _failure(mode, SECRET_DISCOVERY_URL)},
+    )
+    # CannotConnect and InvalidFeed are siblings, so this pins the type of each mode
+    expected = CannotConnect if FLOW_ERRORS[mode] == "cannot_connect" else InvalidFeed
+
+    with pytest.raises(expected) as err:
+        await async_fetch_json(fetch_session, SECRET_DISCOVERY_URL)
+
+    assert sanitize_url(SECRET_DISCOVERY_URL) in str(err.value)
+    _assert_no_secrets(str(err.value))
+    _assert_no_secrets(repr(err.value))
+    # The raw error carries the URL, so it is neither the cause nor visible context
+    assert err.value.__cause__ is None
+    assert err.value.__suppress_context__ or err.value.__context__ is None
+    _assert_no_secrets(caplog.text)
+
+
+@pytest.mark.parametrize("mode", STAGE_MODES)
 @pytest.mark.parametrize("feed", ["gbfs", "station_information", "station_status"])
 async def test_setup_failure_logs_no_credentials(
     hass: HomeAssistant,
@@ -1381,7 +1438,7 @@ async def test_setup_failure_logs_no_credentials(
     _assert_no_secrets(repr(entry.error_reason_translation_placeholders))
 
 
-@pytest.mark.parametrize("mode", FAILURE_MODES)
+@pytest.mark.parametrize("mode", STAGE_MODES)
 async def test_vehicle_types_failure_logs_no_credentials(
     hass: HomeAssistant,
     aioclient_mock,
@@ -1407,7 +1464,7 @@ async def test_vehicle_types_failure_logs_no_credentials(
     _assert_no_secrets(caplog.text)
 
 
-@pytest.mark.parametrize("mode", FAILURE_MODES)
+@pytest.mark.parametrize("mode", STAGE_MODES)
 async def test_poll_failure_logs_no_credentials(
     hass: HomeAssistant,
     aioclient_mock,
@@ -1439,7 +1496,7 @@ async def test_poll_failure_logs_no_credentials(
     assert str(coordinator.last_exception).startswith(TRANSLATED_ERRORS)
 
 
-@pytest.mark.parametrize("mode", FAILURE_MODES)
+@pytest.mark.parametrize("mode", STAGE_MODES)
 @pytest.mark.parametrize("feed", ["gbfs", "station_information"])
 async def test_config_flow_failure_has_no_credentials(
     hass: HomeAssistant,

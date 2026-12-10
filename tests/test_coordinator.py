@@ -11,7 +11,7 @@ from typing import Any
 import aiohttp
 import pytest
 
-from custom_components.gbfs.const import InvalidFeed
+from custom_components.gbfs.const import CannotConnect, InvalidFeed
 from custom_components.gbfs.coordinator import (
     StationStatus,
     _as_bool,
@@ -26,14 +26,16 @@ from custom_components.gbfs.coordinator import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .conftest import (
     FEED_BASE_V3,
     FEEDS_V2,
     GBFS_URL,
     GBFS_URL_V3,
+    MALFORMED_FEEDS,
+    UNUSABLE_STATION_LISTS,
     FeedError,
+    FeedOverride,
     FeedText,
     load_json_fixture,
     mock_v2_feeds,
@@ -153,6 +155,13 @@ def test_resolve_feeds_invalid() -> None:
             None,
             GBFS_URL,
         )
+
+
+@pytest.mark.parametrize("data", [[], "x", 7, None], ids=["list", "str", "int", "null"])
+def test_resolve_feeds_data_is_not_an_object(data: Any) -> None:
+    """A `data` that isn't an object is an invalid feed, not an AttributeError."""
+    with pytest.raises(InvalidFeed, match="does not contain the 'data' key"):
+        resolve_feeds({"data": data}, "en", GBFS_URL)
 
 
 @pytest.mark.parametrize(
@@ -829,7 +838,7 @@ async def test_integer_station_ids_match_text_selection(
 
 
 async def test_fetch_stations_skips_unusable_records(
-    hass: HomeAssistant, aioclient_mock
+    fetch_session: aiohttp.ClientSession, aioclient_mock
 ) -> None:
     """station_information records that aren't objects or lack an ID are dropped."""
     information = load_json_fixture("station_information.json")
@@ -837,11 +846,53 @@ async def test_fetch_stations_skips_unusable_records(
     information["data"]["stations"] = ["x", None, {"name": "No ID"}, *stations, 5]
     mock_v2_feeds(aioclient_mock, overrides={"station_information": information})
 
-    _, records = await async_fetch_stations(
-        async_get_clientsession(hass), GBFS_URL, "en"
-    )
+    _, records = await async_fetch_stations(fetch_session, GBFS_URL, "en")
 
     assert records == stations
+
+
+@pytest.mark.parametrize(("overrides", "message"), MALFORMED_FEEDS)
+async def test_fetch_stations_rejects_malformed_feed(
+    fetch_session: aiohttp.ClientSession,
+    aioclient_mock,
+    overrides: dict[str, FeedOverride],
+    message: str,
+) -> None:
+    """Every malformed payload is InvalidFeed, never a raw KeyError or TypeError.
+
+    The flows and setup only map this error, so they keep one case each.
+    """
+    mock_v2_feeds(aioclient_mock, overrides=overrides)
+
+    with pytest.raises(InvalidFeed) as err:
+        await async_fetch_stations(fetch_session, GBFS_URL, "en")
+    assert message in str(err.value)
+
+
+@pytest.mark.parametrize("overrides", UNUSABLE_STATION_LISTS)
+async def test_fetch_stations_unusable_list_is_empty(
+    fetch_session: aiohttp.ClientSession,
+    aioclient_mock,
+    overrides: dict[str, FeedOverride],
+) -> None:
+    """A list with no usable record is valid here; the flows reject the empty result."""
+    mock_v2_feeds(aioclient_mock, overrides=overrides)
+
+    feeds, records = await async_fetch_stations(fetch_session, GBFS_URL, "en")
+
+    assert records == []
+    assert "station_status" in feeds
+
+
+@pytest.mark.parametrize("feed", ["gbfs", "station_information"])
+async def test_fetch_stations_unreachable_feed_is_cannot_connect(
+    fetch_session: aiohttp.ClientSession, aioclient_mock, feed: str
+) -> None:
+    """A failed request for either feed is CannotConnect."""
+    mock_v2_feeds(aioclient_mock, overrides={feed: FeedError(exc=TimeoutError())})
+
+    with pytest.raises(CannotConnect):
+        await async_fetch_stations(fetch_session, GBFS_URL, "en")
 
 
 async def test_coordinator_update_failed(
