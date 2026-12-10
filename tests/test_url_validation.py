@@ -19,17 +19,14 @@ from custom_components.gbfs.const import (
     CONF_STATIONS,
     CONF_URL,
     DOMAIN,
-    FEED_STATION_INFORMATION,
-    FEED_STATION_STATUS,
-    FEED_SYSTEM_INFORMATION,
-    FEED_VEHICLE_TYPES,
-    USED_FEEDS,
     CannotConnect,
     InvalidFeed,
 )
 from custom_components.gbfs.coordinator import (
+    REQUEST_TIMEOUT,
     _is_internal_host,
     async_fetch_json,
+    feed_host,
     resolve_feeds,
     sanitize_url,
 )
@@ -38,7 +35,6 @@ from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .conftest import (
     DISCOVERY_PATH,
@@ -50,6 +46,7 @@ from .conftest import (
     FeedError,
     FeedOverride,
     FeedText,
+    finish_user_flow,
     json_body,
     load_json_fixture,
     mock_v2_feeds,
@@ -92,6 +89,9 @@ INTERNAL_HOSTS = [
     "192.168.1.10",
     "[fe80::1]",
     "[::ffff:127.0.0.1]",
+    # A zone ends the address's public claim, whatever the address is
+    "[2606:4700:4700::1111%25eth0]",
+    "[64:ff9b::8.8.8.8%25eth0]",
     "127.1",
     "2130706433",
     "0x7f.0.0.1",
@@ -111,9 +111,23 @@ INTERNAL_HOSTS = [
     "[fec0::1]",
     "224.0.0.1",
     "[ff02::1]",
+    "[64:ff9b::e000:1]",
+    "[::224.0.0.1]",
+    "[::ffff:0:224.0.0.1]",
     "localhost.localdomain",
     "nas.home",
 ]
+
+# The lists above run through the pure functions (_is_internal_host, feed_host,
+# _unique_id, resolve_feeds and the yarl parity test). A test that boots hass
+# needs one value per call site and branch: the guard has a single decision per
+# host, and a URL is unusable for one reason whatever it looks like.
+# An IPv4 private literal, and an IPv4 address embedded in an IPv6 literal
+GUARDED_HOSTS = [
+    pytest.param("192.168.1.10", id="ipv4_private"),
+    pytest.param("[::ffff:127.0.0.1]", id="ipv6_embedded"),
+]
+UNUSABLE_URL = "/gbfs/en/station_status.json"
 
 
 def _feed_urls(doc: dict[str, Any], **urls: str) -> dict[str, Any]:
@@ -215,6 +229,51 @@ def _requested(aioclient_mock) -> list[str]:
         ),
         pytest.param("/gbfs/en/x.json", "/gbfs/en/x.json", id="relative_unchanged"),
         pytest.param("", "", id="empty"),
+        pytest.param(
+            f"https://gbfs.example.com/gbfs.json?{SECRET};k=v",
+            "https://gbfs.example.com/gbfs.json?***;k=***",
+            id="semicolon_bare_token",
+        ),
+        pytest.param(
+            "https://gbfs.example.com/gbfs.json?a=1;b=2",
+            "https://gbfs.example.com/gbfs.json?a=***;b=***",
+            id="semicolon_pairs",
+        ),
+        pytest.param(
+            "https://gbfs.example.com/gbfs.json?a=1&b=2",
+            "https://gbfs.example.com/gbfs.json?a=***&b=***",
+            id="ampersand_pairs",
+        ),
+        pytest.param(
+            f"https://gbfs.example.com/gbfs.json?a=1&b=2;{SECRET}",
+            "https://gbfs.example.com/gbfs.json?a=***&b=***;***",
+            id="mixed_separators",
+        ),
+        pytest.param(
+            "https://gbfs.example.com/gbfs.json?a=1;;&b=2&",
+            "https://gbfs.example.com/gbfs.json?a=***&b=***",
+            id="empty_pairs_dropped",
+        ),
+        pytest.param(
+            "https://gbfs.example.com/gbfs.json?;a=1",
+            "https://gbfs.example.com/gbfs.json?a=***",
+            id="leading_separator",
+        ),
+        pytest.param(
+            "https://gbfs.example.com/gbfs.json?&;&",
+            "https://gbfs.example.com/gbfs.json",
+            id="only_separators",
+        ),
+        pytest.param(
+            "http://[64:ff9b::8.8.8.8%25eth0]/gbfs.json?key=x",
+            "http://[64:ff9b::8.8.8.8%25eth0]/gbfs.json?key=***",
+            id="zoned_ipv6_host",
+        ),
+        pytest.param(
+            "https://gbfs.example.com/gbfs.json?==x",
+            "https://gbfs.example.com/gbfs.json?=***",
+            id="empty_key",
+        ),
     ],
 )
 def test_sanitize_url(url: str, expected: str) -> None:
@@ -226,8 +285,45 @@ def test_sanitize_url(url: str, expected: str) -> None:
     "url",
     [
         pytest.param("http://[::1", id="unbalanced_bracket"),
-        # A "/" in the password cuts the netloc short and leaves part of it as a port
+        # A "/" in the password cuts the netloc short and leaves the "@" in the path
         pytest.param(f"https://user:{PASSWORD}/x@gbfs.example.com/", id="slash_in_pw"),
+        # The same cut after a numeric or empty port, which parses as a valid port
+        pytest.param(
+            f"https://alice:1234/{SECRET}@gbfs.example.com/gbfs.json",
+            id="slash_in_pw_numeric",
+        ),
+        pytest.param(
+            f"https://alice:/{SECRET}@gbfs.example.com/gbfs.json",
+            id="slash_in_pw_empty",
+        ),
+        pytest.param("https://gbfs.example.com/a@b/gbfs.json", id="at_sign_in_path"),
+        # The "@" that ends the userinfo lands after a "/", "?" or "#" cut
+        pytest.param(
+            f"https://alice:1234?{SECRET}@gbfs.example.com/", id="at_sign_in_query"
+        ),
+        pytest.param(
+            f"https://alice:1234#{SECRET}@gbfs.example.com/", id="at_sign_in_fragment"
+        ),
+        pytest.param(
+            f"https://gbfs.example.com/gbfs.json?k={SECRET}@x",
+            id="at_sign_in_query_value",
+        ),
+        pytest.param(
+            f"https://alice:1234/{SECRET}?x@gbfs.example.com/gbfs.json",
+            id="cut_at_slash_then_query",
+        ),
+        pytest.param(
+            f"https://alice:1234/{SECRET}#x@gbfs.example.com/",
+            id="cut_at_slash_then_fragment",
+        ),
+        pytest.param(
+            f"https://alice:?{SECRET}=x@gbfs.example.com/", id="cut_key_in_query"
+        ),
+        pytest.param(f"https://{SECRET}?en@gbfs.example.com/", id="cut_in_user"),
+        pytest.param("https://u:p@ss/x?y@gbfs.example.com/", id="cut_after_userinfo"),
+        # Defense in depth: a malformed port stays out of the logs
+        pytest.param("https://h.example:99999/gbfs.json", id="port_out_of_range"),
+        pytest.param("https://h.example:abc/gbfs.json", id="port_not_a_number"),
         pytest.param("https://gbfs.example.com/\x1b[31m", id="control_character"),
         pytest.param("https://gbfs.example.com/ x", id="line_separator"),
         pytest.param(None, id="none"),
@@ -265,6 +361,11 @@ def test_sanitize_url_drops_line_breaks() -> None:
         "fe80::1",
         "fe80::1%eth0",
         "fc00::1",
+        # A zone is a local interface, so a global address with one isn't public
+        "2606:4700:4700::1111%eth0",
+        "2606:4700:4700::1111%1",
+        "64:ff9b::808:808%eth0",
+        "::ffff:8.8.8.8%eth0",
         "2001:db8::1",
         # IPv4 embedded in an IPv6 literal
         "::ffff:127.0.0.1",
@@ -275,12 +376,18 @@ def test_sanitize_url_drops_line_breaks() -> None:
         "::a00:1",
         "::ffff:0:127.0.0.1",
         "::ffff:0:a00:1",
+        "64:ff9b::a9fe:a9fe",
         # Site-local and multicast
         "fec0::1",
         "224.0.0.1",
         "239.255.255.250",
         "ff02::1",
         "ff05::2",
+        # Multicast IPv4 embedded in an IPv6 literal
+        "64:ff9b::e000:1",
+        "::224.0.0.1",
+        "::ffff:0:224.0.0.1",
+        "::ffff:224.0.0.1",
         "2002:7f00:1::",
         "2001:0:4136:e378:8000:63bf:80ff:fffe",
         # Forms a resolver can read as IPv4
@@ -327,6 +434,7 @@ def test_is_internal_host(host: str) -> None:
         "64:ff9b::808:808",
         "::808:808",
         "::ffff:0:808:808",
+        "::ffff:8.8.8.8",
         "2001:4860:4860::8888",
         "xn--mnchen-3ya.de",
         # Only a whole label or suffix counts
@@ -344,10 +452,41 @@ def test_is_public_host(host: str) -> None:
     assert _is_internal_host(host) is False
 
 
+@pytest.mark.parametrize(
+    ("url", "host"),
+    [
+        ("http://[2606:4700:4700::1111%25eth0]/gbfs.json", "2606:4700:4700::1111%eth0"),
+        ("http://[64:ff9b::8.8.8.8%25eth0]/gbfs.json", "64:ff9b::808:808%eth0"),
+        ("http://[fe80::1%25eth0]/gbfs.json", "fe80::1%eth0"),
+    ],
+)
+def test_zoned_ipv6_url_is_internal(url: str, host: str) -> None:
+    """A URL with a zone ("%25" escapes the "%") gives the guard the zoned host.
+
+    Without the zone rule, ipaddress would call the first two global.
+    """
+    assert feed_host(url) == host
+    assert _is_internal_host(host) is True
+
+
 @pytest.mark.parametrize("host", INTERNAL_HOSTS)
 def test_guard_hosts_match_yarl(host: str) -> None:
     """The host aiohttp connects to, as yarl reports it, is judged internal."""
-    assert _is_internal_host(URL(f"http://{host}/x").host) is True
+    url = f"http://{host}/x"
+    assert _is_internal_host(URL(url).host) is True
+    # feed_host hands the guard that same host
+    assert feed_host(url) == URL(url).host
+
+
+@pytest.mark.parametrize("url", UNUSABLE_URLS)
+def test_feed_host_rejects_unusable_urls(url: str) -> None:
+    assert feed_host(url) is None
+
+
+@pytest.mark.parametrize("url", UNUSABLE_URLS)
+def test_unique_id_rejects_unusable_urls(url: str) -> None:
+    """The user and reconfigure flows turn a None unique ID into invalid_url."""
+    assert _unique_id(url) is None
 
 
 # --- resolve_feeds ---
@@ -523,14 +662,18 @@ def test_resolve_feeds_ignores_non_text_feed_names(
     assert caplog.records == []
 
 
-def test_used_feeds_are_the_ones_the_integration_reads() -> None:
-    """Every feed name the integration looks up is in USED_FEEDS."""
-    assert set(USED_FEEDS) == {
-        FEED_STATION_INFORMATION,
-        FEED_STATION_STATUS,
-        FEED_SYSTEM_INFORMATION,
-        FEED_VEHICLE_TYPES,
+def test_resolve_feeds_ignores_entries_that_are_not_objects(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    doc = _discovery()
+    doc["data"]["en"]["feeds"] += ["station_status", None, 7, ["station_status"]]
+
+    assert set(resolve_feeds(doc, "en", GBFS_URL)) == {
+        *REQUIRED_FEEDS,
+        "system_information",
     }
+    assert caplog.records == []
 
 
 # --- async_fetch_json ---
@@ -595,7 +738,7 @@ def test_used_feeds_are_the_ones_the_integration_reads() -> None:
     ],
 )
 async def test_fetch_json_error_messages(
-    hass: HomeAssistant,
+    fetch_session: aiohttp.ClientSession,
     aioclient_mock,
     mock: FeedOverride,
     error: type[Exception],
@@ -605,15 +748,36 @@ async def test_fetch_json_error_messages(
     mock_v2_feeds(aioclient_mock, overrides={"gbfs": mock})
 
     with pytest.raises(error) as err:
-        await async_fetch_json(async_get_clientsession(hass), GBFS_URL)
+        await async_fetch_json(fetch_session, GBFS_URL)
     assert str(err.value) == message
     # The original error holds the raw URL, so it isn't chained
     assert err.value.__cause__ is None
     assert err.value.__suppress_context__ or err.value.__context__ is None
 
 
+async def test_fetch_json_sets_the_request_timeout(
+    fetch_session: aiohttp.ClientSession,
+    aioclient_mock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A feed that never answers is cut off, not awaited."""
+    mock_v2_feeds(aioclient_mock)
+    sent: dict[str, Any] = {}
+    get = fetch_session.get
+
+    def spy(url: str, **kwargs: Any):
+        sent.update(kwargs)
+        return get(url, **kwargs)
+
+    monkeypatch.setattr(fetch_session, "get", spy)
+
+    await async_fetch_json(fetch_session, GBFS_URL)
+
+    assert sent["timeout"] is REQUEST_TIMEOUT
+
+
 async def test_fetch_json_connector_error_names_host_not_url(
-    hass: HomeAssistant, aioclient_mock
+    fetch_session: aiohttp.ClientSession, aioclient_mock
 ) -> None:
     """A connection failure names the host and port, which are safe to show."""
     key = ConnectionKey("gbfs.example.com", 443, True, True, None, None, None)
@@ -621,7 +785,7 @@ async def test_fetch_json_connector_error_names_host_not_url(
     mock_v2_feeds(aioclient_mock, overrides={"gbfs": FeedError(exc=error)})
 
     with pytest.raises(CannotConnect, match=r"gbfs\.example\.com:443") as err:
-        await async_fetch_json(async_get_clientsession(hass), GBFS_URL)
+        await async_fetch_json(fetch_session, GBFS_URL)
     assert str(err.value).startswith(f"Error querying {GBFS_URL}: Cannot connect")
 
 
@@ -650,11 +814,7 @@ async def test_user_step_invalid_url(hass: HomeAssistant, mock_feeds, url: str) 
     assert mock_feeds.call_count == 0
 
     # The same flow goes on with a valid URL
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_URL: GBFS_URL}
-    )
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "stations"
+    await finish_user_flow(hass, mock_feeds, result)
     assert mock_feeds.call_count > 0
 
 
@@ -712,6 +872,37 @@ async def test_user_step_duplicate_of_legacy_entry(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
     assert aioclient_mock.call_count == 0
+
+
+async def test_user_step_duplicate_unique_id_aborts_before_fetching(
+    hass: HomeAssistant, aioclient_mock
+) -> None:
+    """An entry holding the feed's unique ID blocks it, whatever URL it stores."""
+    MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_URL: "https://other.example.com/gbfs.json"},
+        unique_id=GBFS_URL,
+    ).add_to_hass(hass)
+
+    result = await _start_flow(hass, GBFS_URL)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert aioclient_mock.call_count == 0
+
+
+async def test_user_step_strips_the_typed_url(hass: HomeAssistant, mock_feeds) -> None:
+    """Spaces around the pasted URL are dropped before it is checked and stored."""
+    result = await _start_flow(hass, f"  {GBFS_URL}\t ")
+    assert result["step_id"] == "stations"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_STATIONS: ["1"]}
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {CONF_URL: GBFS_URL}
+    assert result["result"].unique_id == GBFS_URL
 
 
 @pytest.mark.parametrize(
@@ -832,34 +1023,31 @@ async def test_user_step_recovers_after_unexpected_error(
         result = await _start_flow(hass, GBFS_URL)
     assert result["errors"] == {"base": "unknown"}
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_URL: GBFS_URL}
-    )
-    assert result["step_id"] == "stations"
+    await finish_user_flow(hass, mock_feeds, result)
 
 
 # --- Unusable sub-feed URLs through the flows and setup ---
 
 
-@pytest.mark.parametrize("url", UNUSABLE_URLS)
-@pytest.mark.parametrize("feed", REQUIRED_FEEDS)
 async def test_unusable_required_url_config_flow(
-    hass: HomeAssistant, aioclient_mock, feed: str, url: str
+    hass: HomeAssistant, aioclient_mock
 ) -> None:
     """An unusable required URL is invalid_feed, not cannot_connect."""
-    mock_v2_feeds(aioclient_mock, overrides={"gbfs": _discovery(**{feed: url})})
+    doc = _discovery(station_information=UNUSABLE_URL)
+    mock_v2_feeds(aioclient_mock, overrides={"gbfs": doc})
 
     result = await _start_flow(hass, GBFS_URL)
     assert result["errors"] == {"base": "invalid_feed"}
     assert _requested(aioclient_mock) == [GBFS_URL]
 
+    await finish_user_flow(hass, aioclient_mock, result)
 
-@pytest.mark.parametrize("url", UNUSABLE_URLS)
-@pytest.mark.parametrize("feed", REQUIRED_FEEDS)
+
 async def test_unusable_required_url_options_flow(
-    hass: HomeAssistant, aioclient_mock, config_entry, feed: str, url: str
+    hass: HomeAssistant, aioclient_mock, config_entry
 ) -> None:
-    mock_v2_feeds(aioclient_mock, overrides={"gbfs": _discovery(**{feed: url})})
+    doc = _discovery(station_status=UNUSABLE_URL)
+    mock_v2_feeds(aioclient_mock, overrides={"gbfs": doc})
 
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     assert result["type"] is FlowResultType.ABORT
@@ -867,36 +1055,31 @@ async def test_unusable_required_url_options_flow(
     assert _requested(aioclient_mock) == [GBFS_URL]
 
 
-@pytest.mark.parametrize("url", UNUSABLE_URLS)
-@pytest.mark.parametrize("feed", REQUIRED_FEEDS)
 async def test_unusable_required_url_setup(
     hass: HomeAssistant,
     aioclient_mock,
     config_entry,
     caplog: pytest.LogCaptureFixture,
-    feed: str,
-    url: str,
 ) -> None:
     """Setup retries with a mapped error instead of a raw aiohttp one."""
-    mock_v2_feeds(aioclient_mock, overrides={"gbfs": _discovery(**{feed: url})})
+    doc = _discovery(station_status=UNUSABLE_URL)
+    mock_v2_feeds(aioclient_mock, overrides={"gbfs": doc})
 
     assert not await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
 
     assert config_entry.state is ConfigEntryState.SETUP_RETRY
-    assert f"The URL of {feed} is not usable" in caplog.text
+    assert "The URL of station_status is not usable" in caplog.text
     assert "Unexpected error" not in caplog.text
     assert _requested(aioclient_mock) == [GBFS_URL]
 
 
-@pytest.mark.parametrize("url", UNUSABLE_URLS)
 async def test_unusable_optional_url_config_flow(
-    hass: HomeAssistant, aioclient_mock, url: str
+    hass: HomeAssistant, aioclient_mock
 ) -> None:
     """An unusable system_information URL is skipped: the title is the hostname."""
-    mock_v2_feeds(
-        aioclient_mock, overrides={"gbfs": _discovery(system_information=url)}
-    )
+    doc = _discovery(system_information=UNUSABLE_URL)
+    mock_v2_feeds(aioclient_mock, overrides={"gbfs": doc})
 
     result = await _start_flow(hass, GBFS_URL)
     assert result["step_id"] == "stations"
@@ -918,16 +1101,14 @@ def _only_example_host(aioclient_mock) -> bool:
     )
 
 
-@pytest.mark.parametrize("url", UNUSABLE_URLS)
 async def test_unusable_optional_url_setup(
     hass: HomeAssistant,
     aioclient_mock,
     config_entry_v3,
     caplog: pytest.LogCaptureFixture,
-    url: str,
 ) -> None:
     """An unusable vehicle_types URL, which setup would fetch, is skipped unfetched."""
-    doc = _feed_urls(load_json_fixture("gbfs_v3.json"), vehicle_types=url)
+    doc = _feed_urls(load_json_fixture("gbfs_v3.json"), vehicle_types=UNUSABLE_URL)
     mock_v3_feeds(aioclient_mock, overrides={"gbfs": doc})
 
     assert await hass.config_entries.async_setup(config_entry_v3.entry_id)
@@ -961,8 +1142,13 @@ def _internal_url(host: str, feed: str) -> str:
     return f"http://{host}/gbfs/en/{feed}.json"
 
 
-@pytest.mark.parametrize("host", INTERNAL_HOSTS)
-@pytest.mark.parametrize("feed", REQUIRED_FEEDS)
+@pytest.mark.parametrize(
+    ("feed", "host"),
+    [
+        pytest.param(feed, *host.values, id=host.id)
+        for feed, host in zip(REQUIRED_FEEDS, GUARDED_HOSTS, strict=True)
+    ],
+)
 async def test_guard_config_flow(
     hass: HomeAssistant, aioclient_mock, feed: str, host: str
 ) -> None:
@@ -974,8 +1160,10 @@ async def test_guard_config_flow(
     assert result["errors"] == {"base": "invalid_feed"}
     assert _requested(aioclient_mock) == [GBFS_URL]
 
+    await finish_user_flow(hass, aioclient_mock, result)
 
-@pytest.mark.parametrize("host", INTERNAL_HOSTS)
+
+@pytest.mark.parametrize("host", GUARDED_HOSTS)
 async def test_guard_options_flow(
     hass: HomeAssistant, aioclient_mock, config_entry, host: str
 ) -> None:
@@ -988,7 +1176,7 @@ async def test_guard_options_flow(
     assert _requested(aioclient_mock) == [GBFS_URL]
 
 
-@pytest.mark.parametrize("host", INTERNAL_HOSTS)
+@pytest.mark.parametrize("host", GUARDED_HOSTS)
 async def test_guard_setup(
     hass: HomeAssistant,
     aioclient_mock,
@@ -1009,7 +1197,7 @@ async def test_guard_setup(
     assert _requested(aioclient_mock) == [GBFS_URL]
 
 
-@pytest.mark.parametrize("host", INTERNAL_HOSTS)
+@pytest.mark.parametrize("host", GUARDED_HOSTS)
 async def test_guard_skips_optional_feed(
     hass: HomeAssistant,
     aioclient_mock,
@@ -1148,6 +1336,21 @@ FAILURE_MODES = [
     "too_large",
 ]
 
+# The error a flow shows for each mode: a failed request can't connect, and a
+# body that isn't a usable feed is invalid
+FLOW_ERRORS = {
+    "http_500": "cannot_connect",
+    "http_500_status": "cannot_connect",
+    "connection": "cannot_connect",
+    "client_error_with_url": "cannot_connect",
+    "invalid_url": "cannot_connect",
+    "timeout": "cannot_connect",
+    "connection_timeout": "cannot_connect",
+    "invalid_json": "invalid_feed",
+    "wrong_structure": "invalid_feed",
+    "too_large": "invalid_feed",
+}
+
 
 def _failing_overrides(feed: str, mode: str) -> dict[str, FeedOverride]:
     """Overrides that make one feed fail while the others stay served."""
@@ -1172,7 +1375,43 @@ def _assert_no_secrets(text: str) -> None:
     assert SECRET not in text
 
 
+# Every message is built in async_fetch_json and the stages only forward it, so each
+# failure mode is tested there. The stages below keep one mode per exception type:
+# a CannotConnect whose aiohttp text holds the whole URL, so a stage that logged or
+# chained the raw error would leak, and an InvalidFeed raised while the parser's
+# error is handled.
+STAGE_MODES = ["client_error_with_url", "invalid_json"]
+
+
 @pytest.mark.parametrize("mode", FAILURE_MODES)
+async def test_fetch_json_failure_has_no_credentials(
+    fetch_session: aiohttp.ClientSession,
+    aioclient_mock,
+    caplog: pytest.LogCaptureFixture,
+    mode: str,
+) -> None:
+    """Whatever fails, the error names the feed without credentials, unchained."""
+    caplog.set_level(logging.DEBUG)
+    mock_v3_feeds(
+        aioclient_mock,
+        overrides={"gbfs": _failure(mode, SECRET_DISCOVERY_URL)},
+    )
+    # CannotConnect and InvalidFeed are siblings, so this pins the type of each mode
+    expected = CannotConnect if FLOW_ERRORS[mode] == "cannot_connect" else InvalidFeed
+
+    with pytest.raises(expected) as err:
+        await async_fetch_json(fetch_session, SECRET_DISCOVERY_URL)
+
+    assert sanitize_url(SECRET_DISCOVERY_URL) in str(err.value)
+    _assert_no_secrets(str(err.value))
+    _assert_no_secrets(repr(err.value))
+    # The raw error carries the URL, so it is neither the cause nor visible context
+    assert err.value.__cause__ is None
+    assert err.value.__suppress_context__ or err.value.__context__ is None
+    _assert_no_secrets(caplog.text)
+
+
+@pytest.mark.parametrize("mode", STAGE_MODES)
 @pytest.mark.parametrize("feed", ["gbfs", "station_information", "station_status"])
 async def test_setup_failure_logs_no_credentials(
     hass: HomeAssistant,
@@ -1199,7 +1438,7 @@ async def test_setup_failure_logs_no_credentials(
     _assert_no_secrets(repr(entry.error_reason_translation_placeholders))
 
 
-@pytest.mark.parametrize("mode", FAILURE_MODES)
+@pytest.mark.parametrize("mode", STAGE_MODES)
 async def test_vehicle_types_failure_logs_no_credentials(
     hass: HomeAssistant,
     aioclient_mock,
@@ -1225,7 +1464,7 @@ async def test_vehicle_types_failure_logs_no_credentials(
     _assert_no_secrets(caplog.text)
 
 
-@pytest.mark.parametrize("mode", FAILURE_MODES)
+@pytest.mark.parametrize("mode", STAGE_MODES)
 async def test_poll_failure_logs_no_credentials(
     hass: HomeAssistant,
     aioclient_mock,
@@ -1257,7 +1496,7 @@ async def test_poll_failure_logs_no_credentials(
     assert str(coordinator.last_exception).startswith(TRANSLATED_ERRORS)
 
 
-@pytest.mark.parametrize("mode", FAILURE_MODES)
+@pytest.mark.parametrize("mode", STAGE_MODES)
 @pytest.mark.parametrize("feed", ["gbfs", "station_information"])
 async def test_config_flow_failure_has_no_credentials(
     hass: HomeAssistant,
@@ -1273,7 +1512,7 @@ async def test_config_flow_failure_has_no_credentials(
     result = await _start_flow(hass, SECRET_DISCOVERY_URL)
 
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"]["base"] in {"cannot_connect", "invalid_feed"}
+    assert result["errors"] == {"base": FLOW_ERRORS[mode]}
     _assert_no_secrets(repr(result))
     _assert_no_secrets(caplog.text)
 

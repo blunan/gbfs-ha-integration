@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 import json
 from pathlib import Path
 from typing import Any
 
+import aiohttp
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.gbfs.const import CONF_STATIONS, CONF_URL, DOMAIN
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResult, FlowResultType
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -117,19 +122,14 @@ MALFORMED_FEEDS = [
     ),
 ]
 
-# Valid for setup, which keeps going with no stations, but unusable for a flow
+# Valid for setup, which keeps going with no stations, but unusable for a flow, which
+# rejects the empty result of async_fetch_stations
 UNUSABLE_STATION_LISTS = [
     pytest.param({"station_information": {"data": {"stations": []}}}, id="empty_list"),
     pytest.param(
         {"station_information": {"data": {"stations": [{"name": "No ID"}, 5]}}},
         id="no_usable_records",
     ),
-]
-
-# Every payload a flow rejects: the malformed ones and the unusable lists
-INVALID_FEEDS = [
-    pytest.param(param.values[0], id=param.id)
-    for param in (*MALFORMED_FEEDS, *UNUSABLE_STATION_LISTS)
 ]
 
 
@@ -236,6 +236,34 @@ def mock_v3_feeds(
     )
 
 
+async def finish_user_flow(
+    hass: HomeAssistant, aioclient_mock, result: FlowResult
+) -> FlowResult:
+    """Show that a user form that reported an error still takes a good feed.
+
+    Serves the fixture feed in place of whatever was mocked, submits GBFS_URL on
+    the open form and selects a station.
+    """
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    aioclient_mock.clear_requests()
+    mock_v2_feeds(aioclient_mock)
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_URL: GBFS_URL}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "stations"
+    assert not result.get("errors")
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_STATIONS: ["1"]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == GBFS_URL
+    return result
+
+
 @pytest.fixture
 def small_feed_cap(monkeypatch) -> int:
     """Lower the feed size cap to SMALL_FEED_CAP instead of building 32 MiB bodies."""
@@ -243,6 +271,14 @@ def small_feed_cap(monkeypatch) -> int:
         "custom_components.gbfs.coordinator.MAX_FEED_BYTES", SMALL_FEED_CAP
     )
     return SMALL_FEED_CAP
+
+
+@pytest.fixture
+async def fetch_session(aioclient_mock) -> AsyncGenerator[aiohttp.ClientSession]:
+    """A client session served by aioclient_mock, for tests that need no hass."""
+    session = aioclient_mock.create_session(asyncio.get_running_loop())
+    yield session
+    await session.close()
 
 
 @pytest.fixture

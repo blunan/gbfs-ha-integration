@@ -15,7 +15,7 @@ A bike-share feed is compatible if it provides:
 3. At least one physical docking station defined in `station_information.json`.
 
 Optional feeds:
-- `system_information.json`: Used to title the integration entry. If omitted, the hostname is used.
+- `system_information.json`: Used to title the integration entry. If it's omitted or unusable, or has no non-blank name, the hostname is used.
 - `vehicle_types.json`: Used to identify e-bike vehicle types (GBFS 2.1+).
 
 ## GBFS versions
@@ -62,14 +62,14 @@ Unused feeds (such as `free_bike_status.json`, `geofencing_zones.json`, and `sys
 
 ## E-bike detection logic { #e-bikes }
 
-The **E-bikes available** entity is generated when the feed provides e-bike metrics using either:
+The **E-bikes available** entity is created at setup only if at least one station in the feed reports a valid e-bike count, using either:
 
 1. **Direct counts:** The station record contains a valid `num_ebikes_available` (standard in systems operated by Lyft/Motivate, such as Citi Bike and Divvy). A valid direct count wins; if it's invalid, the count from `vehicle_types_available` applies.
 2. **Vehicle type breakdown (GBFS 2.1+):** The station record includes `vehicle_types_available`, and `vehicle_types.json` defines types where:
     - `form_factor` is `bicycle` or `cargo_bicycle`
     - `propulsion_type` is `electric_assist` or `electric`
 
-Counts for non-bicycle vehicles (scooters, mopeds, cars) are excluded. If a feed provides neither mechanism, the e-bike entity is not created.
+If a listed e-bike type has an invalid count, the sensor is unknown instead of a partial sum. Counts for non-bicycle vehicles (scooters, mopeds, cars) are excluded. If a feed provides neither mechanism, the e-bike entity is not created.
 
 ## Unsupported feed types
 

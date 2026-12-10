@@ -5,4 +5,4 @@ cd "$(dirname "$0")/.."
 
 ruff check . --fix
 ruff format .
-mypy
+python3 -m mypy

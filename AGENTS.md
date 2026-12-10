@@ -61,10 +61,10 @@ Lint and tests in the dev container's image:
 ```sh
 docker run --rm -v "$PWD:/src:ro" -w /work mcr.microsoft.com/devcontainers/python:3.14-trixie sh -c '
   tar -C /src --exclude=.git --exclude=.venv --exclude=.venv-docs -cf - . | tar -xf - &&
-  scripts/setup && ruff check . && ruff format --check . && mypy && scripts/test'
+  scripts/setup && ruff check . && ruff format --check . && python3 -m mypy && scripts/test'
 ```
 
-`ruff check` and `ruff format --check` report what `scripts/lint` would fix; apply fixes in the dev container. `mypy` has no fixer: fix the types in source.
+`ruff check` and `ruff format --check` report what `scripts/lint` would fix; apply fixes in the dev container. `python3 -m mypy` has no fixer: fix the types in source.
 
 ### Local toolchain
 
@@ -80,7 +80,7 @@ scripts/setup
 
 ```sh
 scripts/lint                         # Ruff lint fixes and formatting, then the mypy strict type check
-mypy                                 # Strict type check of custom_components/gbfs (CI runs it)
+python3 -m mypy                      # Strict type check of custom_components/gbfs and scripts/ (CI runs it)
 scripts/test                         # Full pytest suite
 scripts/test tests/test_sensor.py    # One test module
 scripts/test -k options              # Tests matching an expression
@@ -89,7 +89,7 @@ scripts/audit-feeds                  # Check the guard against every system in M
 scripts/audit-feeds --sizes          # Also fetch and parse station feeds; report the largest against the 32 MiB cap; an over-cap body, or one that isn't a valid JSON object, fails (about 2 extra requests per system)
 ```
 
-Use the helper scripts rather than inventing alternate commands. Check `scripts/*`, `requirements.txt`, and workflow files if a command changes.
+Use the helper scripts rather than inventing alternate commands. Run `mypy` as `python3 -m mypy` and tests through `scripts/test`: in the dev container image, `/usr/local/py-utils/bin` comes before `/usr/local/bin` on `PATH`, so a bare `mypy` or `pytest` runs the image's copy instead of the version pinned in `requirements.txt`. Check `scripts/*`, `requirements.txt`, and workflow files if a command changes.
 
 - Run `scripts/lint` (which includes `mypy`) and the narrowest relevant tests first, then `scripts/test` for meaningful changes.
 - For documentation changes, run `mkdocs build --strict` using the locked docs dependencies (see [Docs site](#docs-site)).
@@ -112,8 +112,8 @@ Keep setup, unload, reload, platform forwarding, and device-registry cleanup con
 - `station_information` and `station_status` are required for this station-based integration. Reject unsupported/incomplete feeds with the integration's established exception types.
 - Only the feeds the integration requests (`USED_FEEDS`) are read from `gbfs.json`; the rest are ignored. Their URLs must be absolute `http(s)` URLs with a host. When the discovery host is public, reject internal sub-feed hosts (required feed: `InvalidFeed`; optional feed: skip with a warning). URLs in messages, logs and diagnostics go through `sanitize_url`. Run `scripts/audit-feeds` after changing either rule.
 - Use Home Assistant's shared `aiohttp` client session; do not create an independent session for routine requests.
-- Preserve the existing request timeout and decoding behavior: the content type is ignored (feeds that return JSON with a non-JSON content-type header work), and a declared charset is honored only if its `codecs.lookup(...).name` is in `TEXT_CODECS`; anything else is read as UTF-8. Don't loosen this: decoders such as punycode, idna and unicode_escape take quadratic time or misread data, so a feed could stall the event loop. Parse with the standard `json` module, not Home Assistant's default orjson: it's much cheaper on adversarial input (a 32 MiB body of empty objects: 850 MB and 2 s, against 1,208 MB and 10 s) and no catalog feed parses differently. Keep it unless you measure again. It accepts `NaN`, `Infinity` and integers beyond 64 bits. Every response is capped at 32 MiB of decompressed bytes (`MAX_FEED_BYTES`): reject a larger `Content-Length` unread, and stop reading chunks once the cap is passed. An oversized response is `InvalidFeed`.
-- Every `UpdateFailed` needs a translation key with an `{error}` placeholder in the `exceptions` section of `strings.json`, `translations/en.json` and `translations/es.json`.
+- Preserve the existing request timeout and decoding behavior: the content type is ignored (feeds that return JSON with a non-JSON content-type header work), and a declared charset is honored only if its `codecs.lookup(...).name` is in `TEXT_CODECS`; anything else is read as UTF-8. Don't loosen this: decoders such as punycode, idna and unicode_escape take quadratic time or misread data, so a feed could stall the event loop. Parse with the standard `json` module, not Home Assistant's default orjson: it's much cheaper on adversarial input (a 32 MiB body of empty objects: 850 MB and 2 s, against 1,208 MB and 10 s) and no catalog feed parses differently. Keep it unless you measure again. It accepts `NaN`, `Infinity` and integers beyond 64 bits. Decode before skipping whitespace: never strip bytes first, which breaks UTF-16 and UTF-32. Every response is capped at 32 MiB of decompressed bytes (`MAX_FEED_BYTES`): reject a larger `Content-Length` unread, and stop reading chunks once the cap is passed. An oversized response is `InvalidFeed`.
+- Every `UpdateFailed` needs a translation key with an `{error}` placeholder in the `exceptions` section of `strings.json`, `translations/en.json`, `translations/es.json` and `translations/es-419.json`.
 - Map connection/HTTP failures and malformed or structurally invalid feed data to the existing `GbfsError` hierarchy. Avoid leaking raw implementation exceptions into config-flow or coordinator UX.
 - Never make requests to the outside network in unit tests; mock requests using `aioclient_mock`.
 
@@ -127,7 +127,7 @@ Pay particular attention to:
 - Localized text represented as plain strings in older feeds and localized objects in GBFS 3.0.
 - Timestamps represented as epoch seconds in older feeds and RFC 3339 strings in GBFS 3.0; normalize timestamps to timezone-aware UTC datetimes.
 - Boolean-like feed values represented as either booleans or `0`/`1`.
-- E-bike counts supplied directly or inferred from `vehicle_types` metadata and per-station vehicle-type counts.
+- E-bike counts supplied directly or inferred from `vehicle_types` metadata and per-station vehicle-type counts. An e-bike type with an invalid count makes the sensor unknown, not a partial sum.
 
 `StationStatus` is the normalized, immutable station-state model. Extend its parsing path when adding a new GBFS field; do not make each entity independently interpret raw feed versions.
 
@@ -159,7 +159,7 @@ Pay particular attention to:
 2. Add or update a `GbfsSensorEntityDescription` in `sensor.py`, including the correct translation key, value function, and optional/state-class metadata.
 3. Ensure optional entities are gated by actual feed capability rather than fabricated defaults. Detect it over the whole feed with `feed_statuses()` at platform setup, never per poll: `data` holds only the selected stations.
 4. Update relevant GBFS fixtures in `tests/fixtures/` and tests in the appropriate `tests/test_*.py` module.
-5. Update `strings.json`, `translations/en.json`, and `translations/es.json` with matching keys and placeholders.
+5. Update `strings.json`, `translations/en.json`, `translations/es.json` and `translations/es-419.json` with matching keys and placeholders.
 6. Add an entry for the translation key to `icons.json`; descriptions set no `icon=`, and `tests/test_quality_scale.py` fails without the entry.
 7. Update the Entities and Supported feeds documentation.
 
@@ -170,19 +170,22 @@ For new numeric measurements, choose Home Assistant device class, unit, and `sta
 - Keep user-facing setup and station selection resilient to incomplete feeds and connection errors.
 - Preserve the existing config-entry data/options contract unless a migration is included.
 - Reconfigure keeps the entry's title. It checks duplicates against the other entries only (`_abort_if_unique_id_configured` would match the entry's own ID), ignored entries and legacy unique IDs with userinfo included. It updates the URL, unique ID and options together.
+- Check duplicates again right before a flow creates or moves an entry, after any fetch or form, with no `await` between the check and the change. Home Assistant doesn't refuse a taken unique ID: creating an entry replaces the existing one and removes its devices, and moving an entry onto it leaves two entries with one ID.
 - Test first setup, invalid/unreachable feeds, station selection, options changes, reconfigure, and reload behavior when affected.
 - Keep user-visible strings in translation files rather than hardcoding them in Python.
 
 ### Translations
 
 - Keep `strings.json` and language translation files structurally aligned.
-- English and Spanish are currently supported.
+- Supported languages: English (`en.json`), Spanish (`es.json`) and Latin American Spanish (`es-419.json`).
+- `es-419.json` has the same text as `es.json`: Home Assistant loads `translations/<language>.json` for the exact configured language and never falls back from `es-419` to `es`. Edit both together; a test keeps them identical.
 - Preserve placeholder names exactly across languages (for example, `{example_url}`).
 - When adding a language, copy the key structure from `translations/en.json` and translate values only.
 
 ### Diagnostics and privacy
 
 - Keep diagnostics useful for debugging feed and coordinator behavior.
+- Write non-finite numbers a feed sends (`NaN`, `Infinity`, `-Infinity`) as the strings `"NaN"`, `"Infinity"` and `"-Infinity"`, so the downloaded file is valid JSON; Home Assistant would otherwise write bare literals that most JSON tools reject.
 - Follow Home Assistant diagnostics conventions and redact credentials or other sensitive values if the data model ever introduces them.
 - Do not add secrets, private tokens, or personal data to fixtures, logs, or diagnostics.
 
@@ -192,6 +195,7 @@ For new numeric measurements, choose Home Assistant device class, unit, and `sta
 - HTTP interactions must be mocked with the repository's `aioclient_mock` fixtures. The exception: when the mock can't reproduce the behavior under test (streaming, compression, a `Content-Length` sent before the body), a test may run a local `aiohttp_server` on loopback with `socket_enabled`.
 - Reuse the existing GBFS 1.x/2.x and GBFS 3.0 fixture patterns (`mock_feeds`, `mock_feeds_v3`, and `config_entry`) where applicable.
 - Add regression tests for bug fixes; do not rely only on manual Home Assistant testing.
+- Put a value matrix in the unit test of the function that handles it; an end-to-end test through `hass` keeps one case per branch or stage. Fetch tests that need only a client session use the `fetch_session` fixture, not `hass`.
 - Cover version-specific parsing, missing/optional fields, malformed data, timestamps, language selection, TTL behavior, coordinator failures, and entity availability when relevant.
 
 ## Code style

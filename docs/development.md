@@ -28,10 +28,10 @@ With Docker but without the dev container, run the linters, type check and tests
 ```sh
 docker run --rm -v "$PWD:/src:ro" -w /work mcr.microsoft.com/devcontainers/python:3.14-trixie sh -c '
   tar -C /src --exclude=.git --exclude=.venv --exclude=.venv-docs -cf - . | tar -xf - &&
-  scripts/setup && ruff check . && ruff format --check . && mypy && scripts/test'
+  scripts/setup && ruff check . && ruff format --check . && python3 -m mypy && scripts/test'
 ```
 
-`ruff check` and `ruff format --check` only report problems; `scripts/lint` fixes them in the dev container. `mypy` has no fixer: fix the types in source.
+`ruff check` and `ruff format --check` only report problems; `scripts/lint` fixes them in the dev container. `python3 -m mypy` has no fixer: fix the types in source.
 
 ### Local toolchain
 
@@ -62,12 +62,12 @@ scripts/audit-feeds [--catalog PATH_OR_URL] [--sizes]
 ```
 
 - **Catalog:** defaults to `https://raw.githubusercontent.com/MobilityData/gbfs/master/systems.csv`.
-- **Checks:** runs the config flow's URL check on each catalog URL (a URL it would reject counts as rejected), then the feed resolution and guard on each fetched `gbfs.json`.
+- **Checks:** runs the config flow's URL check on each catalog URL (a URL it would reject counts as rejected), then reads each fetched `gbfs.json` as the integration does and runs the feed resolution and guard on it. A `gbfs.json` that a lenient JSON parse reads but the integration can't (a UTF-8 byte-order mark, or UTF-16 or UTF-32 without a declared charset) counts as rejected; one no parse can read (HTML, an empty body) counts as not fetched. A language block that lists both required feeds counts as station-based whatever their URL type, so a URL the integration would reject is reported.
 - **Sizes (`--sizes`):** also fetches each station-based system's `station_information.json` and `station_status.json`, parses each with the integration's own code and prints the largest bodies against the 32 MiB cap (`MAX_FEED_BYTES`). A body over the cap, or one the integration rejects as invalid JSON or as not a JSON object (a body that fails to decode included), counts as a failure. An HTTP 200 with an empty body is an operator fault: it's listed separately and doesn't count, like an HTTP error. For information, it also reports bodies that a parser that differs (orjson, Home Assistant's default) would treat differently, for example integers beyond 64 bits. It adds about two requests per station-based system. Without the flag, the script runs as described here.
 - **Output:** lists every system the checks would reject, every optional feed they would drop, and the count of systems not fetched, by reason.
 - **Exit status:** 1 if any system is listed or, with `--sizes`, any body fails (not an empty body or an HTTP error), 0 otherwise. Systems it can't reach are reported but don't change the status.
 - **Requirements:** the network and the dev environment; run `scripts/setup` first, for example in the dev container.
-- **Load:** it limits connections per host (at most 4) and backs off on HTTP 429. It still loads operators' servers, so CI doesn't run it.
+- **Load:** it limits connections per host (at most 4) and backs off on HTTP 429, for the `Retry-After` seconds (1 to 30; 5 when the header isn't 1 to 4 digits), then sends that host one request at a time for the rest of the run. It still loads operators' servers, so CI doesn't run it.
 
 Run it when you change the guard or the URL checks.
 
@@ -117,7 +117,7 @@ Code style is enforced via Ruff and types via mypy; both are configured in `pypr
 
 - **Rule sets:** Pyflakes (`F`), pycodestyle (`E`, `W`), isort (`I`), flake8-bugbear (`B`), flake8-simplify (`SIM`), and pyupgrade (`UP`) targeting Python 3.14.
 - **Formatting:** Handled automatically by `ruff format`.
-- **Types:** `mypy --strict` checks `custom_components/gbfs`. Run `mypy` on its own or as part of `scripts/lint`. It has no fixer, so fix the types in source. Don't add blanket ignores; use a per-line `# type: ignore[code]` only with a comment saying why no real fix exists. mypy rejects an ignore without a code.
+- **Types:** `mypy --strict` checks `custom_components/gbfs` and `scripts/`. Run it as `python3 -m mypy`, on its own or through `scripts/lint`: in the dev container image, `/usr/local/py-utils/bin` comes before `/usr/local/bin` on `PATH`, so a bare `mypy` runs the image's copy instead of the version pinned in `requirements.txt`. mypy has no fixer, so fix the types in source. Don't add blanket ignores; use a per-line `# type: ignore[code]` only with a comment saying why no real fix exists. mypy rejects an ignore without a code.
 - **Indentation:** 4 spaces for Python; 2 spaces for JSON, YAML, and TOML; LF line endings.
 - **Commits:** Use [Conventional Commits](https://www.conventionalcommits.org/), such as `fix:`, `docs:`, or `chore(deps):`. A pull request's title decides the next version; see the [release process](#release-process).
 
@@ -125,7 +125,7 @@ Run `scripts/lint` before committing changes.
 
 ## Testing
 
-The test suite runs on pytest using `pytest-homeassistant`. All HTTP requests are mocked via `aioclient_mock`; tests make no real network calls.
+The test suite runs on pytest using `pytest-homeassistant`. All HTTP requests are mocked via `aioclient_mock`; tests make no real network calls. Run them through `scripts/test`, never a bare `pytest`, which in the dev container image runs the image's copy instead of the pinned one.
 
 ```sh
 scripts/test                        # Run entire test suite
@@ -154,7 +154,7 @@ scripts/test -k options             # Run tests matching an expression
     )
     ```
 
-3. **Add translations:** Add the entity label to `strings.json`, `translations/en.json`, and `translations/es.json`.
+3. **Add translations:** Add the entity label to `strings.json`, `translations/en.json`, `translations/es.json` and `translations/es-419.json` (same text as `es.json`).
 4. **Add tests:** Update fixture files in `tests/fixtures/` and add test assertions in `tests/test_sensor.py`.
 5. **Update docs:** Document the new sensor in [Entities](entities.md) and [Supported feeds](feeds.md).
 
@@ -162,7 +162,7 @@ scripts/test -k options             # Run tests matching an expression
 
 UI strings and entity labels live in `strings.json` and `translations/<lang>.json`.
 
-To add a new language, create `translations/<lang>.json` copied from `translations/en.json` and translate the string values. Maintain matching keys and placeholder tokens (`{example_url}`).
+To add a new language, create `translations/<lang>.json` copied from `translations/en.json` and translate the string values. Maintain matching keys and placeholder tokens (`{example_url}`). Home Assistant loads only the exact language tag and falls back to English, never to the base language, so a regional variant such as `es-419` needs its own file.
 
 ## Working on documentation
 
@@ -204,7 +204,7 @@ GitHub Actions runs these workflows:
 
 | Workflow | Trigger | Description |
 |---|---|---|
-| **Test** (`test.yml`) | Pull requests, pushes to `main`, manual runs | Runs the Ruff linter, formatting checks, the `mypy` strict type check, and the full pytest suite on Python 3.14. Installs only releases at least 14 days old. |
+| **Test** (`test.yml`) | Pull requests, pushes to `main`, manual runs | Runs the Ruff linter, formatting checks, the strict type check (`python3 -m mypy`), and the full pytest suite (`scripts/test`) on Python 3.14. Installs only releases at least 14 days old. |
 | **Validate** (`validate.yml`) | Pull requests, pushes to `main`, daily schedule, manual runs | Runs Home Assistant `hassfest` validation and HACS repository checks. |
 | **Docs** (`docs.yml`) | Pull requests, pushes to `main` that change the docs site, manual runs | Runs `mkdocs build --strict`. Runs on `main` also deploy the site to GitHub Pages. |
 | **Release** (`release.yml`) | Pushes to `main` | Runs release-please, which keeps the release pull request up to date and, once it's merged, tags the version and publishes the GitHub release. |

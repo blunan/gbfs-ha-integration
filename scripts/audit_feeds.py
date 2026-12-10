@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 import io
 import json
 from pathlib import Path
+import re
 import sys
 import time
 from typing import Any
@@ -113,6 +114,17 @@ def esc(text: Any) -> str:
     return repr(str(text))[1:-1]
 
 
+def _retry_after_seconds(header: str) -> int:
+    """Seconds to leave a host alone after HTTP 429, from its Retry-After header.
+
+    Only 1 to 4 ASCII digits count. str.isdigit() also accepts digits such as a
+    superscript two, which int() rejects, and numbers over 4,300 digits, which int()
+    rejects too. A date or anything else gets DEFAULT_WAIT. The result is 1 to MAX_WAIT.
+    """
+    wait = int(header) if re.fullmatch(r"[0-9]{1,4}", header) else DEFAULT_WAIT
+    return min(max(wait, 1), MAX_WAIT)
+
+
 class Host:
     """Request pacing for one host."""
 
@@ -132,13 +144,13 @@ class Fetcher:
         self.total = asyncio.Semaphore(CONNECTIONS)
         self.hosts: collections.defaultdict[str, Host] = collections.defaultdict(Host)
 
-    async def get(self, url: str) -> bytes:
+    async def get(self, url: str) -> bytearray:
         """Return the body of url; raise ValueError with the reason on failure."""
         return (await self.fetch(url))[0]
 
     async def fetch(
         self, url: str, max_bytes: int = MAX_BYTES
-    ) -> tuple[bytes, str | None]:
+    ) -> tuple[bytearray, str | None]:
         """Return the body of url and its charset; raise ValueError on failure.
 
         A body over max_bytes raises TooLarge.
@@ -164,20 +176,15 @@ class Fetcher:
 
     async def _request(
         self, url: str, host: Host, max_bytes: int
-    ) -> tuple[bytes, str | None] | None:
+    ) -> tuple[bytearray, str | None] | None:
         """Return the body and charset, or None after an HTTP 429 (which pauses the host)."""
         async with self.total:
             try:
                 async with self.session.get(url, timeout=TIMEOUT) as resp:
                     if resp.status == 429:
-                        retry_after = resp.headers.get("Retry-After", "")
-                        wait = (
-                            int(retry_after) if retry_after.isdigit() else DEFAULT_WAIT
-                        )
+                        wait = _retry_after_seconds(resp.headers.get("Retry-After", ""))
                         host.limited = True
-                        host.resume_at = asyncio.get_running_loop().time() + min(
-                            max(wait, 1), MAX_WAIT
-                        )
+                        host.resume_at = asyncio.get_running_loop().time() + wait
                         return None
                     if resp.status >= 400:
                         raise ValueError(f"HTTP {resp.status}")
@@ -186,7 +193,8 @@ class Fetcher:
                         body += chunk
                         if len(body) > max_bytes:
                             raise TooLarge("response too large")
-                    return bytes(body), resp.charset
+                    # Not copied: a bytes copy of a body near the cap doubles the peak
+                    return body, resp.charset
             except (aiohttp.ClientError, TimeoutError) as err:
                 # The text of aiohttp errors holds the URL, which can hold a key
                 raise ValueError(type(err).__name__) from None
@@ -203,6 +211,15 @@ def feed_blocks(discovery: dict[str, Any]) -> dict[str | None, list[Any]]:
         language: value["feeds"]
         for language, value in data.items()
         if isinstance(value, dict) and isinstance(value.get("feeds"), list)
+    }
+
+
+def named(feeds: list[Any]) -> set[str]:
+    """The feeds the integration requests that are listed, whatever their URL."""
+    return {
+        feed["name"]
+        for feed in feeds
+        if isinstance(feed, dict) and feed.get("name") in USED_FEEDS
     }
 
 
@@ -231,7 +248,9 @@ def _parse_seconds(parse: Any, text: str) -> tuple[Any, str | None, float]:
     return value, None, time.perf_counter() - start
 
 
-def check_body(feed: str, url: str, body: bytes, charset: str | None) -> Body:
+def check_body(
+    feed: str, url: str, body: bytes | bytearray, charset: str | None
+) -> Body:
     """Measure a body, parse it as the integration does and compare the parsers.
 
     Text and parse trees can be 100 MB each for a big body, and many bodies are in
@@ -250,7 +269,7 @@ def check_body(feed: str, url: str, body: bytes, charset: str | None) -> Body:
         result.empty = True
     elif not isinstance(data, dict):
         result.parse_error = "not a JSON object"
-    if text:
+    if text and not text.isspace():
         other, orjson_error, result.orjson_seconds = _parse_seconds(json_loads, text)
         if bool(error) != bool(orjson_error):
             result.disagreement = (
@@ -291,6 +310,37 @@ async def audit_bodies(
     await asyncio.gather(*(one(feed, url) for feed, url in feeds))
 
 
+def read_discovery(
+    body: bytes | bytearray, charset: str | None
+) -> tuple[dict[str, Any], None] | tuple[None, str]:
+    """Read gbfs.json as async_fetch_json does; return the document or the error."""
+    try:
+        text = _decode_body(body, charset)
+        data = _parse_text(text)
+    except (ValueError, RecursionError) as err:
+        if isinstance(err, UnicodeDecodeError):
+            return None, "undecodable text"
+        return None, "invalid JSON"
+    if data is None:
+        return None, "empty body"
+    if not isinstance(data, dict):
+        return None, "not a JSON object"
+    return data, None
+
+
+def lenient_read(body: bytes | bytearray) -> dict[str, Any] | None:
+    """The JSON object in body read as json.loads reads bytes, or None.
+
+    Only used after read_discovery failed, so the extra parse of a body of up to
+    MAX_BYTES happens on the failure path alone.
+    """
+    try:
+        data = json.loads(body)
+    except ValueError, RecursionError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
 async def audit_system(
     fetcher: Fetcher, system: str, url: str, sizes: bool = False
 ) -> Result:
@@ -300,22 +350,25 @@ async def audit_system(
     if _unique_id(url) is None:
         result.rejected.append("the config flow shows invalid_url")
     try:
-        body = await fetcher.get(url)
+        body, charset = await fetcher.fetch(url)
     except ValueError as err:
         result.error = str(err)
         return result
-    try:
-        discovery = json.loads(body)
-    except ValueError:
-        result.error = "invalid JSON"
-        return result
-    if not isinstance(discovery, dict):
-        result.error = "not a JSON object"
-        return result
+    discovery, error = read_discovery(body, charset)
+    if discovery is None:
+        # A lenient read (json.loads on the bytes detects a BOM and UTF-16/32) that
+        # succeeds where the integration's fails is a file no user can set up from.
+        # Anything else (HTML, empty, garbage) isn't a gbfs.json at all.
+        discovery = lenient_read(body)
+        if discovery is None:
+            result.error = error
+            return result
+        result.rejected.append(f"the integration can't read gbfs.json: {error}")
 
     for language, feeds in feed_blocks(discovery).items():
         published = listed(feeds)
-        if not all(name in published for name in REQUIRED):
+        names = named(feeds)
+        if not all(name in names for name in REQUIRED):
             continue
         result.station_based = True
         label = esc(language or "3.0")
@@ -344,10 +397,11 @@ def read_catalog(rows: str) -> list[tuple[str, str]]:
     """Return (system, discovery URL) for every catalog row that has a URL."""
     reader = csv.DictReader(io.StringIO(rows))
     column = next(c for c in reader.fieldnames or [] if "Auto-Discovery" in c)
+    # A short row has no value for the column: DictReader gives None
     return [
-        (f"{row.get('System ID', '')} ({row.get('Name', '')})", row[column].strip())
+        (f"{row.get('System ID', '')} ({row.get('Name', '')})", url)
         for row in reader
-        if row[column].strip()
+        if (url := (row.get(column) or "").strip())
     ]
 
 

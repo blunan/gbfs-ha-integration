@@ -54,7 +54,7 @@ If initial validation fails, the dialog displays one of the following errors:
 
 ### Step 2: station selection
 
-Select one or more stations from the alphabetized multi-select list, then select **Submit**. An empty selection is rejected with **Select at least one station**.
+Select one or more stations from the alphabetized multi-select list, then select **Submit**. An empty selection is rejected with **Select at least one station**. If another entry took the same feed while the feed loaded or the list was open, setup aborts with **This GBFS feed is already configured**.
 
 !!! tip "Large systems"
     Major systems have hundreds or thousands of stations. Search by station name or code (e.g., *CE-003 Reforma - Insurgentes*) as shown in the operator's app.
@@ -81,7 +81,7 @@ You can modify your tracked stations at any time without reinstalling:
 
 - **Live list:** it fetches `gbfs.json` and `station_information.json`, so the list shows the stations the feed publishes now, with their current names, including stations added after setup.
 - **Works before load:** it opens whether or not the entry is loaded, including while Home Assistant retries a failed setup.
-- **Needs the feed:** if the feed can't be reached, the flow aborts with **Failed to connect to the feed**. If the feed is malformed or lists no stations, it aborts with **The URL does not point to a valid GBFS feed**.
+- **Needs the feed:** if the feed can't be reached, the flow aborts with **Failed to connect to the feed**. If the feed is malformed or lists no stations, it aborts with **The URL does not point to a valid GBFS feed**. Any other error aborts with **Unexpected error, check the Home Assistant logs**, and the log records it with its traceback.
 - **Empty selection:** it's rejected with **Select at least one station**.
 
 When options are saved:
@@ -105,7 +105,7 @@ The URL is validated and fetched as in [Step 1: feed URL](#step-1-feed-url), wit
 - **Same stations:** if every selected station is in the new feed, the entry switches to the new URL and reloads. Entity IDs, history, devices and automations stay, because they're keyed by the entry and the station IDs. The entry's title (you may have renamed it) and the selection don't change. Submitting the same URL reloads the entry and changes nothing.
 - **Missing stations:** if the new feed lacks some selected stations, a second step names them, by the device names you see, including your renames. It lists the new feed's stations with the ones still present preselected. Select at least one station, then submit. The URL and the selection are saved together and the entry reloads.
 - **Dropped stations:** their entities become unavailable, and you can delete their devices afterwards (see [Managing stations](#change-stations)).
-- **Duplicates:** a URL that another entry already uses, including an ignored entry, aborts with **This GBFS feed is already configured**.
+- **Duplicates:** a URL that another entry already uses, including an ignored entry or one added while this form is open, aborts with **This GBFS feed is already configured**.
 - **Failing entries:** **Reconfigure** works when the entry isn't loaded or is retrying setup, which is the usual case after a feed moves. Saving loads the entry from the new URL.
 
 ## Multiple systems

@@ -19,7 +19,7 @@ Each selected bike-share station becomes a device in Home Assistant equipped wit
 | Entity | Entity ID Suffix | Type | Published Field | Description & Behavior |
 |---|---|---|---|---|
 | **Bikes available** | `_bikes_available` | Count | `num_bikes_available` (3.0: `num_vehicles_available`) | Total rentable bikes at the station. Carries station `latitude` and `longitude` attributes for map cards. |
-| **E-bikes available** | `_e_bikes_available` | Count | `num_ebikes_available` or `vehicle_types_available` | Rentable electric bikes. Created only if the feed reports direct e-bike counts or defines electric bicycle vehicle types. |
+| **E-bikes available** | `_e_bikes_available` | Count | `num_ebikes_available` or `vehicle_types_available` | Rentable electric bikes. Created only if at least one station reports a valid e-bike count, directly or through its vehicle types. |
 | **Bikes disabled** | `_bikes_disabled` | Count | `num_bikes_disabled` (3.0: `num_vehicles_disabled`) | Bikes at the station needing repair or unavailable for rent. Created only if published by the feed. |
 | **Docks available** | `_docks_available` | Count | `num_docks_available` | Empty, functioning docks ready for bike returns. |
 | **Docks disabled** | `_docks_disabled` | Count | `num_docks_disabled` | Out-of-service docks. Created only if published by the feed. |

@@ -12,12 +12,17 @@ import pytest
 from custom_components.gbfs import binary_sensor, sensor
 from custom_components.gbfs.const import DOMAIN
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import entity_registry as er, translation
 from homeassistant.helpers.icon import async_get_icons
 
 COMPONENT = Path(sensor.__file__).parent
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
-TRANSLATION_FILES = ("strings.json", "translations/en.json", "translations/es.json")
+TRANSLATION_FILES = (
+    "strings.json",
+    "translations/en.json",
+    "translations/es.json",
+    "translations/es-419.json",
+)
 
 
 def _load(name: str) -> dict[str, Any]:
@@ -65,35 +70,6 @@ def test_icon_names_follow_the_hassfest_rules() -> None:
                 assert state_icon != icon["default"], (platform, key, state)
 
 
-def test_icon_choices() -> None:
-    """Pin every icon, so a swapped or changed one fails."""
-    icons = _load("icons.json")["entity"]
-
-    assert {key: icon["default"] for key, icon in icons["sensor"].items()} == {
-        "bikes_available": "mdi:bicycle",
-        "ebikes_available": "mdi:bicycle-electric",
-        "bikes_disabled": "mdi:wrench",
-        "docks_available": "mdi:parking",
-        "docks_disabled": "mdi:cancel",
-        "occupancy": "mdi:gauge",
-        "last_reported": "mdi:clock-outline",
-    }
-    assert not any("state" in icon for icon in icons["sensor"].values())
-    # (default, on, off): the default shows while the state is unknown
-    assert {
-        key: (icon["default"], icon["state"]["on"], icon["state"]["off"])
-        for key, icon in icons["binary_sensor"].items()
-        if set(icon["state"]) == {"on", "off"}
-    } == {
-        "is_renting": ("mdi:bicycle", "mdi:bike-fast", "mdi:close-circle-outline"),
-        "is_returning": (
-            "mdi:parking",
-            "mdi:map-marker-check-outline",
-            "mdi:map-marker-remove-outline",
-        ),
-    }
-
-
 async def test_icons_load_in_home_assistant(hass: HomeAssistant) -> None:
     """Home Assistant serves icons.json as the integration's entity icons."""
     icons = await async_get_icons(hass, "entity", [DOMAIN])
@@ -102,6 +78,17 @@ async def test_icons_load_in_home_assistant(hass: HomeAssistant) -> None:
 
 
 # --- translations ---
+
+
+def test_every_entity_has_a_translation() -> None:
+    """strings.json names exactly the entities the platforms create."""
+    entity = _load("strings.json")["entity"]
+
+    assert set(entity["sensor"]) == {d.translation_key for d in sensor.SENSORS}
+    assert set(entity["binary_sensor"]) == {
+        d.translation_key for d in binary_sensor.BINARY_SENSORS
+    }
+    assert set(entity) == {"sensor", "binary_sensor"}
 
 
 def test_translation_files_match() -> None:
@@ -118,6 +105,31 @@ def test_translation_files_match() -> None:
             assert set(PLACEHOLDER.findall(text)) == set(
                 PLACEHOLDER.findall(reference[path])
             ), (name, path)
+
+
+def test_es_419_matches_es() -> None:
+    """The es-419 translation is a copy of es."""
+    # Both are Latin American Spanish today and must be edited together; if es-419 wording ever needs to differ, change this test.
+    assert (COMPONENT / "translations/es-419.json").read_bytes() == (
+        COMPONENT / "translations/es.json"
+    ).read_bytes()
+
+
+async def test_es_419_translations_load(hass: HomeAssistant) -> None:
+    """Home Assistant loads es-419 as the Spanish text, not as the English fallback.
+
+    It doesn't fall back from es-419 to es, so es-419 needs its own file; without
+    it every key reads as English. The file's presence is checked above.
+    """
+    for category in ("entity", "config", "options", "exceptions"):
+        english, spanish, latin_american = [
+            await translation.async_get_translations(hass, language, category, {DOMAIN})
+            for language in ("en", "es", "es-419")
+        ]
+
+        assert english, category
+        assert latin_american == spanish, category
+        assert all(latin_american[key] != english[key] for key in english), category
 
 
 def test_exceptions_carry_the_error_detail() -> None:

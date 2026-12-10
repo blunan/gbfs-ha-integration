@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 import ipaddress
 import json
 import logging
+import re
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -80,29 +81,47 @@ def sanitize_url(url: str) -> str:
     """Return the URL without credentials, for logs, errors and diagnostics.
 
     Drops the userinfo and the fragment and masks every query value, keeping the
-    keys. A bare query token has no key, so it is masked whole. The path is kept.
-    Never raises: input that can't be parsed, or that holds control characters a
+    keys and the `&` or `;` that separates them. A bare query token has no key,
+    so it is masked whole. The path is kept. Never raises: input that can't be
+    parsed, that has an "@" after the host, or that holds control characters a
     feed could use to forge log lines, gives a placeholder.
     """
     try:
         parts = urlsplit(url)
-        # A port that isn't a number means the netloc was cut short, for example
-        # at a "/" in a password, so what is left of the userinfo can't be told apart
+        # An unencoded "/", "?" or "#" in a password ends the netloc early, so part
+        # of the password reads as a host, path or query, and the "@" that ended
+        # the userinfo lands after the cut. No parser sees a password there, so
+        # refuse any "@" after the host. A legitimate one is refused too: it costs
+        # only the readable URL in a log.
+        if "@" in f"{parts.path}{parts.query}{parts.fragment}":
+            return INVALID_URL
+        # Defense in depth: keep a malformed port (not a number, out of range) out
+        # of the logs
         _ = parts.port
-        query = "&".join(
-            f"{key}={MASK}" if sep else MASK
-            for key, sep, _ in (
-                pair.partition("=") for pair in parts.query.split("&") if pair
-            )
-        )
+        # Pairs split on "&" and ";", each kept as it was; empty pairs are dropped
+        pieces = re.split("([&;])", parts.query)
+        pairs: list[str] = []
+        for sep, pair in zip(["", *pieces[1::2]], pieces[::2], strict=True):
+            if pair:
+                key, equals, _value = pair.partition("=")
+                pairs.append(
+                    (sep if pairs else "") + (key + "=" + MASK if equals else MASK)
+                )
         result = urlunsplit(
             parts._replace(
-                netloc=parts.netloc.rpartition("@")[2], query=query, fragment=""
+                netloc=parts.netloc.rpartition("@")[2],
+                query="".join(pairs),
+                fragment="",
             )
         )
     except Exception:
         return INVALID_URL
     return result if result.isprintable() else INVALID_URL
+
+
+def published_fields(raw_status: dict[str, dict[str, Any]]) -> set[str]:
+    """Return the field names any station publishes in a poll, for diagnostics."""
+    return {field for station in raw_status.values() for field in station}
 
 
 def _is_global(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -111,15 +130,18 @@ def _is_global(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     ipaddress already treats 6to4, Teredo and IPv4-mapped literals as non-global
     when they embed a private address. It calls NAT64, IPv4-compatible and SIIT
     addresses global whatever they embed, and multicast and site-local ones
-    global too, so those are handled here.
+    global too, so those are handled here. The embedded IPv4 address gets every
+    check, multicast included. A zoned IPv6 literal (`...%eth0`) is never global:
+    a zone names a local interface, but ipaddress ignores it and calls
+    `64:ff9b::808:808%eth0` global.
     """
     if not address.is_global or address.is_multicast:
         return False
     if isinstance(address, ipaddress.IPv6Address):
-        if address.is_site_local:
+        if address.scope_id is not None or address.is_site_local:
             return False
         if any(address in network for network in EMBEDDED_IPV4_NETWORKS):
-            return ipaddress.IPv4Address(address.packed[-4:]).is_global
+            return _is_global(ipaddress.IPv4Address(address.packed[-4:]))
     return True
 
 
@@ -221,24 +243,27 @@ TEXT_CODECS = frozenset(
 
 
 def _decode_body(body: bytes | bytearray, charset: str | None) -> str:
-    """Decode a feed body to text, following aiohttp's ClientResponse.json().
+    """Decode a feed body to text in the declared charset, or in UTF-8.
 
-    Whitespace is stripped, so an empty or blank body gives "". The text is read
-    in the declared charset if it is in TEXT_CODECS, or in UTF-8 otherwise. A BOM
-    stays in the text.
+    The charset counts only if it is in TEXT_CODECS. A BOM stays in the text.
+    The bytes aren't stripped first, since a stray byte would break a UTF-16 or
+    UTF-32 code unit, and the copy would add a third buffer to the peak.
     """
-    stripped = body.strip()
     encoding = "utf-8"
     if charset:
         with contextlib.suppress(LookupError, ValueError, TypeError):
             name = codecs.lookup(charset).name
             if name in TEXT_CODECS:
                 encoding = name
-    return stripped.decode(encoding)
+    return body.decode(encoding)
 
 
 def _parse_text(text: str) -> Any:
-    """Parse JSON text; empty text gives None.
+    """Parse JSON text; empty or blank text gives None.
+
+    json.loads skips JSON whitespace (space, tab, LF, CR) at both ends itself, so
+    the text isn't stripped, which would copy up to 32 MiB. Other whitespace, such
+    as a form feed, is invalid JSON.
 
     Deliberately the stdlib parser, not Home Assistant's orjson default: it
     accepts what feeds publish (NaN, Infinity, integers beyond 64 bits), where
@@ -246,7 +271,7 @@ def _parse_text(text: str) -> Any:
     time than orjson on adversarial data. Raises ValueError, or RecursionError
     for data nested too deep.
     """
-    return json.loads(text) if text else None
+    return None if not text or text.isspace() else json.loads(text)
 
 
 def _too_large(url: str) -> InvalidFeed:
@@ -282,9 +307,10 @@ async def async_fetch_json(session: aiohttp.ClientSession, url: str) -> dict[str
                     raise _too_large(url)
             charset = resp.charset
         text = _decode_body(body, charset)
-        # Free the raw bytes before the parser builds its own copy of the data
+        # Free each buffer before the next step builds its own copy of the data
         del body
         data = _parse_text(text)
+        del text
     # The errors chained to these ones carry the raw URL, so they aren't chained
     except (aiohttp.ClientError, TimeoutError) as err:
         raise CannotConnect(
@@ -533,19 +559,27 @@ def ebike_type_ids(vehicle_types: dict[str, Any]) -> set[str]:
 
 
 def _ebikes_available(record: dict[str, Any], ebike_types: set[str]) -> int | None:
-    """Extract available e-bikes from a valid direct count or the type breakdown."""
+    """Extract available e-bikes from a valid direct count or the type breakdown.
+
+    The breakdown sums the entries of the e-bike types. One invalid count, or a
+    total above MAX_COUNT, gives None, since a partial sum would undercount. A
+    breakdown with no e-bike entry gives 0.
+    """
     if (direct := _count(record.get("num_ebikes_available"))) is not None:
         return direct
     counts = record.get("vehicle_types_available")
     if not ebike_types or not isinstance(counts, list):
         return None
-    return sum(
-        count
-        for item in counts
-        if isinstance(item, dict)
-        and _vehicle_type_key(item.get("vehicle_type_id")) in ebike_types
-        and (count := _count(item.get("count"))) is not None
-    )
+    total = 0
+    for item in counts:
+        if (
+            isinstance(item, dict)
+            and _vehicle_type_key(item.get("vehicle_type_id")) in ebike_types
+        ):
+            if (count := _count(item.get("count"))) is None:
+                return None
+            total += count
+    return _count(total)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -622,11 +656,6 @@ class GbfsCoordinator(DataUpdateCoordinator[dict[str, StationStatus]]):
         self.station_info: dict[str, dict[str, Any]] = {}
         self.ebike_types: set[str] = set()
         self.raw_status: dict[str, dict[str, Any]] = {}
-
-    @property
-    def published_fields(self) -> set[str]:
-        """Field names any station publishes in the last poll, for diagnostics."""
-        return {field for station in self.raw_status.values() for field in station}
 
     def feed_statuses(self) -> dict[str, StationStatus]:
         """Parse every station of the last poll, selected or not.

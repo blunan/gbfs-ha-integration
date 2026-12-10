@@ -25,7 +25,7 @@ Custom integration that monitors stations from **any** bike-share system publish
 - 🔁 **Options flow** — add or remove stations at any time without reinstalling.
 - 🔗 **Reconfigure** — change the feed URL when the operator moves it, keeping entities, history and automations.
 - 🩺 **Diagnostics support** — download entry configuration, update state, published fields, and raw station records from **Devices & services**.
-- 🌐 **Translations** — English and Spanish.
+- 🌐 **Translations** — English, Spanish and Latin American Spanish.
 
 ## 📦 Installation
 

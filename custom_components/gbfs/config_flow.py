@@ -172,6 +172,12 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
                     return self.async_abort(reason="already_configured")
                 if not (error := await self._async_load_feed(url)):
                     self._title = await self._async_system_name()
+                    # Another flow can take the feed during the fetches. Submitting
+                    # the stations checks again and prevents the duplicate; this
+                    # check skips a form that can only fail.
+                    self._abort_if_unique_id_configured()
+                    if self._configured_with_credentials(unique_id):
+                        return self.async_abort(reason="already_configured")
                     return await self.async_step_stations()
                 errors["base"] = error
 
@@ -244,11 +250,14 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
                 ).get("data")
             except GbfsError:
                 data = None
+            # A name of only whitespace is as good as none
             if isinstance(data, dict) and (
-                name := localized_text(data.get("name"), self.hass.config.language)
+                name := (
+                    localized_text(data.get("name"), self.hass.config.language) or ""
+                ).strip()
             ):
                 return name
-        return urlparse(self._url).hostname or "GBFS"
+        return feed_host(self._url) or "GBFS"
 
     async def async_step_stations(
         self, user_input: dict[str, Any] | None = None
@@ -256,6 +265,12 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
         """Handle station selection step."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            # Another flow can take the feed while this form is open. Home Assistant
+            # replaces an entry with the same ID instead of refusing it, and can't
+            # see a legacy ID with userinfo.
+            self._abort_if_unique_id_configured()
+            if self._configured_with_credentials(self.unique_id or ""):
+                return self.async_abort(reason="already_configured")
             if user_input[CONF_STATIONS]:
                 return self.async_create_entry(
                     title=self._title,
@@ -285,7 +300,13 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_url"
             elif self._configured_by_another_entry(entry, unique_id):
                 return self.async_abort(reason="already_configured")
-            elif not (error := await self._async_load_feed(url)):
+            elif error := await self._async_load_feed(url):
+                errors["base"] = error
+            elif self._configured_by_another_entry(entry, unique_id):
+                # Added while the feed was being fetched. The first check only spares
+                # a request.
+                return self.async_abort(reason="already_configured")
+            else:
                 self._new_unique_id = unique_id
                 self._missing = [
                     station_id
@@ -297,8 +318,6 @@ class GbfsConfigFlow(ConfigFlow, domain=DOMAIN):
                         entry, unique_id=unique_id, data_updates={CONF_URL: url}
                     )
                 return await self.async_step_reconfigure_stations()
-            else:
-                errors["base"] = error
 
         return self.async_show_form(
             step_id="reconfigure",
@@ -396,6 +415,13 @@ class GbfsOptionsFlow(OptionsFlowWithReload):
                 return self.async_abort(reason="cannot_connect")
             except InvalidFeed:
                 return self.async_abort(reason="invalid_feed")
+            except Exception:
+                # The URL can hold credentials, so log it sanitized
+                _LOGGER.exception(
+                    "Unexpected error fetching %s",
+                    sanitize_url(self.config_entry.data[CONF_URL]),
+                )
+                return self.async_abort(reason="unknown")
             if not stations:
                 return self.async_abort(reason="invalid_feed")
             self._stations = _station_labels(stations, language)

@@ -22,7 +22,7 @@ Integration source files live in `custom_components/gbfs/`:
 | `diagnostics.py` | Diagnostic payload generator for config entries |
 | `const.py` | Integration constants and exception hierarchy |
 | `icons.json` | Default icons for every entity, including the state icons of the binary sensors |
-| `strings.json`, `translations/` | UI, entity and update-error strings in English and Spanish |
+| `strings.json`, `translations/` | UI, entity and update-error strings in English, Spanish and Latin American Spanish (`es-419`) |
 | `brand/` | Integration icon and branding assets |
 
 ## Lifecycle overview
@@ -31,10 +31,11 @@ Integration source files live in `custom_components/gbfs/`:
 Config Flow (Setup)
   1. You enter the feed URL -> fetch gbfs.json -> resolve_feeds()
   2. Fetch station_information.json (station list) & system_information.json (title)
-  3. You select stations -> create config entry
+  3. You select stations -> check the other entries again -> create config entry
 
 Config Flow (Reconfigure)
   1. You enter the new feed URL -> check it against the other entries -> fetch gbfs.json and station_information.json
+     -> check again
   2. Every selected station is in the new feed -> update the URL and unique ID, reload
   3. Otherwise you choose the stations again (at least one) -> update the URL, unique ID
      and stations together, reload
@@ -69,7 +70,8 @@ Periodic Polling (Every 60s, or feed TTL up to 5 min)
   - `http://` feeds in an `https://` discovery file are allowed, because several real systems do this.
 - **Internal-address guard:** when the discovery URL's host is public, a feed on an internal address raises `InvalidFeed` if required and is skipped with a log warning if optional. It stops a feed on the internet from making Home Assistant fetch from your local network or from Home Assistant itself. Internal addresses are:
   - Any IP literal that isn't globally routable: loopback, private, link-local (such as `169.254.169.254`), CGNAT, documentation, multicast, IPv6 site-local and unspecified.
-  - An IPv4 address embedded in an IPv6 form (IPv4-mapped, IPv4-compatible, SIIT, NAT64) that isn't global, and every 6to4 and Teredo address.
+  - An IPv6 literal with a zone (`fe80::1%eth0`, written `%25eth0` in a URL), global or not: the zone names a local interface, and `ipaddress` ignores it.
+  - An IPv4 address embedded in an IPv6 form (IPv4-mapped, IPv4-compatible, SIIT, NAT64) that fails any of the IPv4 checks above, multicast included (`64:ff9b::e000:1` embeds `224.0.0.1`), and every 6to4 and Teredo address.
   - Numeric shorthand that resolvers read as IPv4, such as `127.1` or `2130706433`: a host whose last label is all digits or starts with `0x`.
   - A host with an empty label.
   - `localhost` and names ending in `.localhost`.
@@ -79,14 +81,15 @@ Periodic Polling (Every 60s, or feed TTL up to 5 min)
 - **Limits:**
   - The guard only reads the host as written in `gbfs.json` and doesn't resolve DNS. Any name its rules don't cover that resolves to an internal address isn't caught, whether the name comes from public DNS (including wildcard DNS services that map a name to any IP), the host's `/etc/hosts` or the router's DNS.
   - It doesn't check redirect targets. Home Assistant's shared HTTP session blocks only redirects to loopback or unspecified addresses, from an origin that isn't loopback; a redirect to another private address such as `10.0.0.1` or `169.254.169.254` isn't blocked.
-- **Redaction:** `sanitize_url` strips credentials and the fragment and replaces every query value with `***`, keeping the keys. It keeps the path, so a key embedded in a path segment isn't redacted. Error messages, log lines and diagnostics use it, and diagnostics show the configured URL the same way.
+- **Redaction:** `sanitize_url` strips credentials and the fragment and replaces every query value with `***`, keeping the keys. It splits query pairs on `&` and `;`, keeping each separator (`?token;k=v` shows as `?***;k=***`). It keeps the path, so a key embedded in a path segment isn't redacted, but a URL with `@` after the host shows as the invalid-URL placeholder, since it usually means a password with an unencoded `/`, `?` or `#`. Error messages, log lines and diagnostics use it, and diagnostics show the configured URL the same way.
 
 ## Network requests
 
 `async_fetch_json(session, url)` handles HTTP requests using Home Assistant's shared aiohttp client session:
 
 - Configured with a 30-second timeout.
-- Parses the body with Python's standard `json` module instead of Home Assistant's default parser (orjson). On adversarial input it's much cheaper (a 32 MiB body of empty objects measured 850 MB and 2 s, against 1,208 MB and 10 s), and no feed in the MobilityData catalog parses differently. A feed containing `NaN`, `Infinity` or integers beyond 64 bits therefore loads; before, `NaN` made the feed invalid and large integers were rounded.
+- Parses the body with Python's standard `json` module instead of Home Assistant's default parser (orjson). On adversarial input it's much cheaper (a 32 MiB body of empty objects measured 850 MB and 2 s, against 1,208 MB and 10 s), and no feed in the MobilityData catalog parses differently. A feed containing `NaN`, `Infinity` or integers beyond 64 bits therefore loads; before, `NaN` made the feed invalid and large integers were rounded. Sensors treat such values as invalid (unknown), and the diagnostics file writes non-finite numbers (`NaN`, `Infinity`, `-Infinity`, or a number too large for a float such as `1e400`) as the strings `"NaN"`, `"Infinity"` and `"-Infinity"`, so it stays valid JSON.
+- Decodes the body in its charset as received, then parses it; the parser skips whitespace around the JSON. Stripping bytes before decoding would break UTF-16 and UTF-32 feeds. A body that is empty or only whitespace is an unexpected response, and one padded with a form feed or vertical tab is invalid JSON, since JSON doesn't allow them as whitespace.
 - Ignores the content type when parsing JSON, accommodating operators that return JSON payloads with `text/plain` headers.
 - Honors the response's charset only if it's a known text charset (the UTF family, ASCII, Latin-1 and ISO-8859, Windows code pages 874 and 1250-1258, KOI8, Thai TIS-620, DOS 866 and the common Chinese, Japanese and Korean encodings). Anything else falls back to UTF-8, because some decoders, such as punycode, take quadratic time and a feed could stall Home Assistant.
 - Treats JSON nested too deeply as an invalid feed, not a crash.
@@ -111,7 +114,7 @@ The integration normalizes variations across GBFS specifications into a consiste
 - Evaluates renamed fields (`num_bikes_available` vs. 3.0 `num_vehicles_available`).
 - Converts `0`/`1` and boolean values into native Python booleans.
 - Treats an invalid value (a count that isn't a whole number from 0 to 2^53, non-boolean flag, out-of-range or non-RFC 3339 timestamp) as not reported instead of failing the poll. For renamed count fields, an invalid first name falls back to a valid second.
-- Resolves e-bikes from a valid `num_ebikes_available` first; if absent or invalid, aggregates counts from `vehicle_types_available` matching identified e-bike types.
+- Resolves e-bikes from a valid `num_ebikes_available` first; if absent or invalid, aggregates counts from `vehicle_types_available` matching identified e-bike types. If that breakdown lists an e-bike type with an invalid count, or the total exceeds 2^53, the value is unknown rather than a partial sum; a breakdown listing only other vehicle types gives 0.
 
 ## DataUpdateCoordinator implementation
 
@@ -120,7 +123,7 @@ The integration normalizes variations across GBFS specifications into a consiste
 - **Single Polling Request:** One HTTP GET retrieves status for all stations in the system, eliminating per-station overhead. Only the selected stations are parsed into `StationStatus`.
 - **Station Metadata Caching:** Station names, coordinates, and e-bike definitions are loaded during `_async_setup` and cached for the duration of the entry.
 - **Dynamic Polling Interval:** Defaults to 60 seconds. If `station_status.json` includes a valid `ttl` (a whole number, read like a count) greater than 60 seconds, the coordinator extends its interval to match, capped at 300 seconds (5 minutes), the GBFS limit for how out-of-date station status may be. A `ttl` below 60 still gives 60; a `ttl` that isn't a valid count is ignored. The interval changes even on a poll that notifies no entity.
-- **Diagnostics Snapshot:** `raw_status` retains the raw, unparsed records of every station in the feed, and the `published_fields` property computes the observed field names from it. Diagnostics cover the whole system, not only the selected stations.
+- **Diagnostics Snapshot:** `raw_status` retains the raw, unparsed records of every station in the feed, and the `published_fields` function computes the observed field names from it. Diagnostics cover the whole system, not only the selected stations. A report reads every coordinator value on the event loop before it copies the feeds in a worker thread, so it comes from one poll even if another finishes meanwhile.
 - **Translated Update Errors:** Every `UpdateFailed` carries a translation key (`cannot_connect`, `invalid_feed` or `malformed_status`) from the `exceptions` section of `strings.json` and the translation files, with an `{error}` placeholder for the detail, which includes the redacted URL. The log text is always English.
 - **Selected-Station Data:** `coordinator.data` holds only the selected stations that are present in the feed.
 - **Write Only On Change:** The coordinator uses `always_update=False`, so entities are written only when a selected station's status changes or when a poll's success flips (failure or recovery). This depends on `data` holding only the selected stations: in a large system some station changes on almost every poll, so with the whole feed in `data` every entity would be written every poll. The granularity is the whole selection: a change at one selected station writes the entities of all selected stations.
@@ -139,7 +142,7 @@ Entities inherit from `GbfsEntity`, which extends Home Assistant's `CoordinatorE
 
 `async_step_reconfigure` and `async_step_reconfigure_stations` change an entry's feed URL:
 
-- **Duplicate check:** `_configured_by_another_entry` compares the new unique ID with every other entry, ignored entries included, and with the unique ID that each entry's stored URL gives, which covers legacy IDs with userinfo. The entry itself is skipped, since `_abort_if_unique_id_configured` would match its own ID.
+- **Duplicate check:** `_configured_by_another_entry` compares the new unique ID with every other entry, ignored entries included, and with the unique ID that each entry's stored URL gives, which covers legacy IDs with userinfo. The entry itself is skipped, since `_abort_if_unique_id_configured` would match its own ID. It runs before the fetch, again after it, and when the second step is submitted, since another flow can take the feed meanwhile. First setup checks again after it fetches the feed, so a feed another flow took meanwhile skips the station form, and again when the stations are submitted, for the same reason: Home Assistant doesn't refuse a new entry whose unique ID is taken, it replaces the existing entry and removes its devices.
 - **Title:** it's never fetched or changed, because you may have renamed the entry.
 - **Update:** the URL, the unique ID and, when the second step ran, the options change in one call, then the entry reloads. Stored data keeps the same shape, so no migration is needed.
 - **Missing stations:** the second step names them from the device registry, so renames show and it works while the entry isn't loaded.

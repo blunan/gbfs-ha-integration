@@ -19,9 +19,9 @@ The downloaded JSON file contains:
 - Current polling interval and last update success state.
 - Set of all field names published in the latest `station_status.json`.
 - List of vehicle type IDs identified as e-bikes.
-- Raw station metadata (`station_info`) and live status records (`station_status`).
+- Raw station metadata (`station_info`) and live status records (`station_status`). Non-finite numbers a feed sends (`NaN`, `Infinity`, `-Infinity`) appear as the strings `"NaN"`, `"Infinity"` and `"-Infinity"`.
 
-Feed data is public. Diagnostics show the configured URL without credentials (`user:password@`) or fragment, and with every query value replaced by `***` (`?key=abc&lang=en` shows as `?key=***&lang=***`). The path isn't redacted, so check it for a key before you share the file.
+Feed data is public. Diagnostics show the configured URL without credentials (`user:password@`) or fragment, and with every query value replaced by `***` (`?key=abc&lang=en` shows as `?key=***&lang=***`; `;` separates pairs too). The path isn't redacted, so check it for a key before you share the file. A URL with `@` after the host shows as an invalid-URL placeholder.
 
 ## Debug logs { #debug-logs }
 
@@ -82,7 +82,7 @@ The operator omitted this station from `station_status.json`, typically due to m
 
 ## Sensor is missing
 
-- **E-bikes available:** Only created if the feed reports a valid `num_ebikes_available` or defines e-bike types in `vehicle_types.json`.
+- **E-bikes available:** Only created if at least one station reports a valid e-bike count, either `num_ebikes_available` or a `vehicle_types_available` breakdown of the e-bike types defined in `vehicle_types.json`. If every station lists an e-bike type with an invalid count, the sensor appears after a reload that sees valid data.
 - **Disabled counts:** `bikes_disabled` and `docks_disabled` are created only if at least one station reports a valid value; a field published only in an invalid form counts as not published.
 - **E-bikes after a failed fetch:** `vehicle_types.json` is fetched once when the entry loads. If that fetch fails, the log shows the warning `Not counting e-bikes by vehicle type: <error>` and feeds that report e-bikes only through vehicle types get no **E-bikes available** sensor. Reload the entry after the feed recovers. Malformed entries inside `vehicle_types.json` are skipped and don't make setup retry.
 - **Operator updates:** If an operator recently added new fields, reload the integration to discover them: open the three-dots menu on the integration card and select **Reload**.

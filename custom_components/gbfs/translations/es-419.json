@@ -1,0 +1,113 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Feed GBFS",
+        "description": "Ingresa la URL de auto-discovery del sistema de bicicletas compartidas (gbfs.json).",
+        "data": {
+          "url": "URL de gbfs.json"
+        },
+        "data_description": {
+          "url": "Por ejemplo: {example_url}"
+        }
+      },
+      "stations": {
+        "title": "Selecciona estaciones",
+        "description": "Cada estación seleccionada se convierte en un dispositivo con sus propios sensores.",
+        "data": {
+          "stations": "Estaciones"
+        }
+      },
+      "reconfigure": {
+        "title": "Cambiar la URL del feed",
+        "description": "Ingresa la nueva URL de auto-discovery (gbfs.json) de este sistema de bicicletas compartidas. Las estaciones cuyos ID se mantienen conservan sus dispositivos, entidades e historial.",
+        "data": {
+          "url": "URL de gbfs.json"
+        },
+        "data_description": {
+          "url": "Por ejemplo: {example_url}"
+        }
+      },
+      "reconfigure_stations": {
+        "title": "Selecciona estaciones",
+        "description": "El nuevo feed no publica estas estaciones:\n\n{missing}\n\nSus entidades quedan no disponibles y puedes eliminar sus dispositivos después. Selecciona las estaciones a monitorear del nuevo feed.",
+        "data": {
+          "stations": "Estaciones"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "No se pudo conectar al feed",
+      "invalid_feed": "La URL no apunta a un feed GBFS válido",
+      "invalid_url": "Ingresa una URL completa que empiece con http:// o https://",
+      "no_stations": "Selecciona al menos una estación",
+      "unknown": "Error inesperado, revisa los registros de Home Assistant"
+    },
+    "abort": {
+      "already_configured": "Este feed GBFS ya está configurado",
+      "reconfigure_successful": "La URL del feed se actualizó"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Selecciona estaciones",
+        "data": {
+          "stations": "Estaciones"
+        }
+      }
+    },
+    "error": {
+      "no_stations": "Selecciona al menos una estación"
+    },
+    "abort": {
+      "cannot_connect": "No se pudo conectar al feed",
+      "invalid_feed": "La URL no apunta a un feed GBFS válido",
+      "unknown": "Error inesperado, revisa los registros de Home Assistant"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "bikes_available": {
+        "name": "Bicis disponibles"
+      },
+      "ebikes_available": {
+        "name": "Bicis eléctricas disponibles"
+      },
+      "bikes_disabled": {
+        "name": "Bicis fuera de servicio"
+      },
+      "docks_available": {
+        "name": "Docks disponibles"
+      },
+      "docks_disabled": {
+        "name": "Docks fuera de servicio"
+      },
+      "occupancy": {
+        "name": "Ocupación"
+      },
+      "last_reported": {
+        "name": "Último reporte"
+      }
+    },
+    "binary_sensor": {
+      "is_renting": {
+        "name": "Rentando"
+      },
+      "is_returning": {
+        "name": "Recibiendo"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "No se pudo conectar al feed: {error}"
+    },
+    "invalid_feed": {
+      "message": "El feed no es un GBFS válido: {error}"
+    },
+    "malformed_status": {
+      "message": "station_status.json con formato incorrecto: {error}"
+    }
+  }
+}

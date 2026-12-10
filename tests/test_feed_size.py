@@ -33,13 +33,13 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .conftest import (
     GBFS_URL,
     SMALL_FEED_CAP,
     FeedText,
+    finish_user_flow,
     json_body,
     mock_v2_feeds,
 )
@@ -51,8 +51,8 @@ TOO_LARGE = f"{GBFS_URL} is larger than 32 MiB"
 pytestmark = pytest.mark.usefixtures("small_feed_cap")
 
 
-async def _fetch(hass: HomeAssistant, url: str = GBFS_URL) -> dict[str, Any]:
-    return await async_fetch_json(async_get_clientsession(hass), url)
+async def _fetch(session: aiohttp.ClientSession, url: str = GBFS_URL) -> dict[str, Any]:
+    return await async_fetch_json(session, url)
 
 
 class EndlessStream:
@@ -79,7 +79,9 @@ class EndlessStream:
 
 
 async def test_content_length_over_cap_is_rejected_unread(
-    hass: HomeAssistant, aioclient_mock, monkeypatch: pytest.MonkeyPatch
+    fetch_session: aiohttp.ClientSession,
+    aioclient_mock,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A Content-Length over the cap is rejected before the body is read."""
     aioclient_mock.get(
@@ -92,7 +94,7 @@ async def test_content_length_over_cap_is_rejected_unread(
     monkeypatch.setattr(AiohttpClientMockResponse, "content", property(unread))
 
     with pytest.raises(InvalidFeed) as err:
-        await _fetch(hass)
+        await _fetch(fetch_session)
     assert str(err.value) == TOO_LARGE
 
 
@@ -107,18 +109,20 @@ async def test_content_length_over_cap_is_rejected_unread(
     ids=["absent", "understated", "unparsable", "empty"],
 )
 async def test_streamed_body_over_cap_is_rejected(
-    hass: HomeAssistant, aioclient_mock, headers: dict[str, str]
+    fetch_session: aiohttp.ClientSession, aioclient_mock, headers: dict[str, str]
 ) -> None:
     """Without a usable Content-Length, the bytes read are counted."""
     aioclient_mock.get(GBFS_URL, text=json_body(SMALL_FEED_CAP + 1), headers=headers)
 
     with pytest.raises(InvalidFeed) as err:
-        await _fetch(hass)
+        await _fetch(fetch_session)
     assert str(err.value) == TOO_LARGE
 
 
 async def test_endless_body_is_cut_at_the_cap(
-    hass: HomeAssistant, aioclient_mock, monkeypatch: pytest.MonkeyPatch
+    fetch_session: aiohttp.ClientSession,
+    aioclient_mock,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Reading stops soon after the cap instead of following the stream."""
     stream = EndlessStream()
@@ -128,7 +132,7 @@ async def test_endless_body_is_cut_at_the_cap(
     )
 
     with pytest.raises(InvalidFeed, match="is larger than 32 MiB"):
-        await _fetch(hass)
+        await _fetch(fetch_session)
     # The global cap is shrunk for tests, so the chunk size is checked on its own:
     # it bounds how far past the cap a read can go
     assert stream.chunk == READ_CHUNK_BYTES
@@ -137,25 +141,25 @@ async def test_endless_body_is_cut_at_the_cap(
 
 @pytest.mark.parametrize("with_header", [False, True], ids=["streamed", "header"])
 async def test_body_exactly_at_the_cap_is_accepted(
-    hass: HomeAssistant, aioclient_mock, with_header: bool
+    fetch_session: aiohttp.ClientSession, aioclient_mock, with_header: bool
 ) -> None:
     """The cap is inclusive: its size is allowed, one byte more isn't."""
     headers = {"Content-Length": str(SMALL_FEED_CAP)} if with_header else {}
     aioclient_mock.get(GBFS_URL, text=json_body(SMALL_FEED_CAP), headers=headers)
 
-    data = await _fetch(hass)
+    data = await _fetch(fetch_session)
     assert len(data["pad"]) > SMALL_FEED_CAP - 20
 
 
 async def test_oversize_message_has_no_credentials(
-    hass: HomeAssistant, aioclient_mock
+    fetch_session: aiohttp.ClientSession, aioclient_mock
 ) -> None:
     """The message names the feed without the userinfo or any query value."""
     url = f"https://user:{PASSWORD}@gbfs.example.com/gbfs/gbfs.json?key={SECRET}"
     aioclient_mock.get(url, text=json_body(SMALL_FEED_CAP + 1))
 
     with pytest.raises(InvalidFeed) as err:
-        await _fetch(hass, url)
+        await _fetch(fetch_session, url)
     assert str(err.value) == (
         "https://gbfs.example.com/gbfs/gbfs.json?key=*** is larger than 32 MiB"
     )
@@ -249,6 +253,8 @@ async def test_config_flow_shows_invalid_feed_when_feed_too_large(
     assert result["step_id"] == "user"
     assert result["errors"] == {"base": "invalid_feed"}
 
+    await finish_user_flow(hass, aioclient_mock, result)
+
 
 async def test_options_flow_aborts_when_feed_too_large(
     hass: HomeAssistant, aioclient_mock, config_entry
@@ -281,46 +287,138 @@ def _named(text: str, encoding: str) -> bytes:
 
 
 @pytest.mark.parametrize(
-    ("content", "content_type"),
+    ("content", "content_type", "expected"),
     [
         pytest.param(
-            _named(NAME, "iso-8859-1"), "text/plain; charset=iso-8859-1", id="latin1"
+            _named(NAME, "iso-8859-1"),
+            "text/plain; charset=iso-8859-1",
+            NAME,
+            id="latin1",
         ),
         pytest.param(
-            _named("Plaza €", "cp1252"), "text/plain; charset=windows-1252", id="cp1252"
+            _named("Plaza €", "cp1252"),
+            "text/plain; charset=windows-1252",
+            "Plaza €",
+            id="cp1252",
         ),
         pytest.param(
             _named("東京", "shift_jis"),
             "application/json; charset=shift_jis",
+            "東京",
             id="sjis",
         ),
         pytest.param(
-            _named(NAME, "utf-16"), "application/json; charset=utf-16", id="utf16_bom"
+            _named(NAME, "utf-16"),
+            "application/json; charset=utf-16",
+            NAME,
+            id="utf16_bom",
         ),
         pytest.param(
-            _named("ภาษาไทย", "cp874"), "text/plain; charset=windows-874", id="cp874"
+            _named("ภาษาไทย", "cp874"),
+            "text/plain; charset=windows-874",
+            "ภาษาไทย",
+            id="cp874",
         ),
         pytest.param(
             _named("香港", "big5hkscs"),
             "text/plain; charset=big5-hkscs",
+            "香港",
             id="big5hkscs",
         ),
-        pytest.param(_named(NAME, "utf-8"), "text/plain", id="text_plain_utf8"),
+        pytest.param(_named(NAME, "utf-8"), "text/plain", NAME, id="text_plain_utf8"),
         pytest.param(
-            b'\n  {"name": "Plaza Pe\xc3\xb1a"}\r\n ', "text/html", id="whitespace"
+            b'\n  {"name": "Plaza Pe\xc3\xb1a"}\r\n ',
+            "text/html",
+            NAME,
+            id="whitespace",
         ),
     ],
 )
 async def test_declared_charset_is_honored(
-    hass: HomeAssistant, aioclient_mock, content: bytes, content_type: str
+    fetch_session: aiohttp.ClientSession,
+    aioclient_mock,
+    content: bytes,
+    content_type: str,
+    expected: str,
 ) -> None:
     """A text charset in the allowlist decodes the body, whatever the content type."""
     aioclient_mock.get(
         GBFS_URL, content=content, headers={"Content-Type": content_type}
     )
 
-    data = await _fetch(hass)
-    assert data["name"] in (NAME, "Plaza €", "東京", "ภาษาไทย", "香港")
+    assert await _fetch(fetch_session) == {"name": expected}
+
+
+WIDE_CHARSETS = ["utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"]
+
+
+def _padded(text: str, charset: str) -> bytes:
+    """JSON with JSON whitespace on both ends, encoded in a wide charset."""
+    return f" \r\n{text}\n\t ".encode(charset)
+
+
+@pytest.mark.parametrize("charset", WIDE_CHARSETS)
+async def test_whitespace_around_wide_text_is_parsed(
+    fetch_session: aiohttp.ClientSession, aioclient_mock, charset: str
+) -> None:
+    """Whitespace is skipped after decoding, so it can't split a code unit.
+
+    Stripping the bytes first removed a single space or newline byte, which broke
+    a 2- or 4-byte code unit.
+    """
+    for text in ('{"name": "Plaza"}', ' {"name": "Plaza"}', '{"name": "Plaza"}\n'):
+        aioclient_mock.clear_requests()
+        aioclient_mock.get(
+            GBFS_URL,
+            content=text.encode(charset),
+            headers={"Content-Type": f"application/json; charset={charset}"},
+        )
+        assert await _fetch(fetch_session) == {"name": "Plaza"}
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        GBFS_URL,
+        content=_padded('{"name": "Plaza"}', charset),
+        headers={"Content-Type": f"application/json; charset={charset}"},
+    )
+    assert await _fetch(fetch_session) == {"name": "Plaza"}
+
+
+@pytest.mark.parametrize("padding", ["\x0c", "\x0b"], ids=["form_feed", "vtab"])
+async def test_non_json_whitespace_padding_is_invalid_json(
+    fetch_session: aiohttp.ClientSession, aioclient_mock, padding: str
+) -> None:
+    """Form feed and vertical tab are ASCII whitespace but not JSON whitespace.
+
+    The old byte strip removed them; json.loads doesn't skip them.
+    """
+    aioclient_mock.get(GBFS_URL, content=f'{padding}{{"a": 1}}{padding}'.encode())
+
+    with pytest.raises(InvalidFeed) as err:
+        await _fetch(fetch_session)
+    assert str(err.value) == f"Invalid JSON in {GBFS_URL}"
+
+
+@pytest.mark.parametrize(
+    ("text", "result"),
+    [
+        ("", None),
+        (" \r\n\t\x0c\x0b", None),
+        (' \n{"a": 1}\r\n', {"a": 1}),
+        ("[]", []),
+    ],
+)
+def test_parse_text_blank_is_none(text: str, result: Any) -> None:
+    """Blank text gives None without parsing, and JSON whitespace is skipped."""
+    assert _parse_text(text) == result
+
+
+@pytest.mark.parametrize("charset", WIDE_CHARSETS)
+def test_decode_body_keeps_whitespace(charset: str) -> None:
+    """The text is what the bytes say: nothing is stripped before decoding."""
+    text = ' {"a": 1}\n'
+    assert _decode_body(text.encode(charset), charset) == text
+    assert _decode_body(bytearray(text.encode(charset)), charset) == text
 
 
 @pytest.mark.parametrize(
@@ -337,7 +435,7 @@ async def test_declared_charset_is_honored(
     ],
 )
 async def test_other_charsets_fall_back_to_utf8(
-    hass: HomeAssistant, aioclient_mock, charset: str
+    fetch_session: aiohttp.ClientSession, aioclient_mock, charset: str
 ) -> None:
     """A charset that isn't allowlisted, or isn't a codec, reads as UTF-8."""
     aioclient_mock.get(
@@ -346,11 +444,13 @@ async def test_other_charsets_fall_back_to_utf8(
         headers={"Content-Type": f"application/json; charset={charset}"},
     )
 
-    assert await _fetch(hass) == {"name": NAME}
+    assert await _fetch(fetch_session) == {"name": NAME}
 
 
 async def test_punycode_charset_is_not_decoded(
-    hass: HomeAssistant, aioclient_mock, monkeypatch: pytest.MonkeyPatch
+    fetch_session: aiohttp.ClientSession,
+    aioclient_mock,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The quadratic punycode decoder can't stall the loop through a header.
 
@@ -366,7 +466,7 @@ async def test_punycode_charset_is_not_decoded(
 
     start = time.perf_counter()
     with pytest.raises(InvalidFeed, match="Invalid JSON"):
-        await _fetch(hass)
+        await _fetch(fetch_session)
     assert time.perf_counter() - start < 1
 
 
@@ -382,12 +482,12 @@ def test_allowlist_names_are_codecs_lookup_names() -> None:
 
 @pytest.mark.parametrize("content", [b"", b"  \r\n\t "], ids=["empty", "blank"])
 async def test_empty_body_is_unexpected_response(
-    hass: HomeAssistant, aioclient_mock, content: bytes
+    fetch_session: aiohttp.ClientSession, aioclient_mock, content: bytes
 ) -> None:
     aioclient_mock.get(GBFS_URL, content=content)
 
     with pytest.raises(InvalidFeed) as err:
-        await _fetch(hass)
+        await _fetch(fetch_session)
     assert str(err.value) == f"Unexpected response in {GBFS_URL}"
 
 
@@ -402,13 +502,13 @@ async def test_empty_body_is_unexpected_response(
     ],
 )
 async def test_undecodable_body_is_invalid_json(
-    hass: HomeAssistant, aioclient_mock, content: bytes
+    fetch_session: aiohttp.ClientSession, aioclient_mock, content: bytes
 ) -> None:
     """Malformed text, a BOM and bad bytes are InvalidFeed, never a raw error."""
     aioclient_mock.get(GBFS_URL, content=content)
 
     with pytest.raises(InvalidFeed) as err:
-        await _fetch(hass)
+        await _fetch(fetch_session)
     assert str(err.value) == f"Invalid JSON in {GBFS_URL}"
     # `from None`: the parser's error, which can quote the body, isn't attached
     assert err.value.__suppress_context__
@@ -426,19 +526,23 @@ def test_too_deeply_nested_json_raises_recursion_error() -> None:
 
 
 async def test_too_deeply_nested_json_is_invalid_json(
-    hass: HomeAssistant, aioclient_mock, monkeypatch: pytest.MonkeyPatch
+    fetch_session: aiohttp.ClientSession,
+    aioclient_mock,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A RecursionError from the parser is InvalidFeed, not a raw error."""
     monkeypatch.setattr("custom_components.gbfs.coordinator.MAX_FEED_BYTES", 10**6)
     aioclient_mock.get(GBFS_URL, content=DEEP)
 
     with pytest.raises(InvalidFeed) as err:
-        await _fetch(hass)
+        await _fetch(fetch_session)
     assert str(err.value) == f"Invalid JSON in {GBFS_URL}"
     assert err.value.__suppress_context__
 
 
-async def test_nan_and_infinity_parse(hass: HomeAssistant, aioclient_mock) -> None:
+async def test_nan_and_infinity_parse(
+    fetch_session: aiohttp.ClientSession, aioclient_mock
+) -> None:
     """The stdlib parser accepts the literals some feeds publish; orjson doesn't.
 
     Home Assistant's own json() would have refused this feed: parsing with stdlib
@@ -446,20 +550,20 @@ async def test_nan_and_infinity_parse(hass: HomeAssistant, aioclient_mock) -> No
     """
     aioclient_mock.get(GBFS_URL, text='{"a": NaN, "b": Infinity, "c": -Infinity}')
 
-    data = await _fetch(hass)
+    data = await _fetch(fetch_session)
     assert math.isnan(data["a"])
     assert data["b"] == math.inf
     assert data["c"] == -math.inf
 
 
 async def test_integer_beyond_64_bits_stays_exact(
-    hass: HomeAssistant, aioclient_mock
+    fetch_session: aiohttp.ClientSession, aioclient_mock
 ) -> None:
     """A huge integer stays an integer, where orjson, Home Assistant's default,
     would read it as a float. Deliberate, like the NaN test above."""
     aioclient_mock.get(GBFS_URL, text=f'{{"n": {2**70}}}')
 
-    data = await _fetch(hass)
+    data = await _fetch(fetch_session)
     assert data["n"] == 2**70
     assert isinstance(data["n"], int)
 
@@ -624,6 +728,30 @@ async def test_same_result_as_aiohttp_json(
                 await async_fetch_json(session, url)
         else:
             assert await async_fetch_json(session, url) == expected
+
+
+@pytest.mark.parametrize("charset", WIDE_CHARSETS)
+async def test_padded_wide_text_differs_from_aiohttp_json(server, charset: str) -> None:
+    """A documented divergence: aiohttp strips the bytes before it decodes.
+
+    That cuts a code unit of UTF-16 and UTF-32 text padded with whitespace, so
+    aiohttp's json() raises where this decoder parses.
+    """
+    # A leading space breaks the little-endian charsets, a trailing newline the
+    # big-endian ones; both ends cover every charset
+    body = ' {"a": 1}\n'.encode(charset)
+
+    async def handler(request: web.Request) -> web.Response:
+        return web.Response(
+            body=body, headers={"Content-Type": f"application/json; charset={charset}"}
+        )
+
+    base = await server(feed=handler)
+    async with aiohttp.ClientSession() as session:
+        async with session.get(f"{base}/feed") as resp:
+            with pytest.raises(UnicodeDecodeError):
+                await resp.json(content_type=None)
+        assert await async_fetch_json(session, f"{base}/feed") == {"a": 1}
 
 
 async def test_non_text_charset_is_read_as_utf8(server) -> None:

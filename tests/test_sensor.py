@@ -6,16 +6,49 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.gbfs.const import CONF_STATIONS, CONF_URL, DOMAIN
+from custom_components.gbfs.coordinator import GbfsCoordinator, StationStatus
+from custom_components.gbfs.sensor import SENSORS
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .conftest import DISCOVERY_PATH, load_json_fixture, mock_v2_feeds
+from .conftest import (
+    DISCOVERY_PATH,
+    load_json_fixture,
+    mock_v2_feeds,
+    mock_v3_feeds,
+)
 
 # A second, independent system
 OTHER_ORIGIN = "https://other.example.com"
+
+
+OCCUPANCY = next(d for d in SENSORS if d.key == "occupancy")
+
+
+@pytest.mark.parametrize(
+    ("bikes", "docks", "expected"),
+    [
+        (9, 30, 23.1),
+        (0, 5, 0.0),
+        (5, 0, 100.0),
+        # An unknown count makes the share unknown, not 0 or 100
+        (None, 30, None),
+        (9, None, None),
+        (None, None, None),
+        # Nothing to divide
+        (0, 0, None),
+    ],
+)
+def test_occupancy(
+    bikes: int | None, docks: int | None, expected: float | None
+) -> None:
+    """Occupancy is the share of bikes among bikes and docks, to one decimal."""
+    station = StationStatus(bikes_available=bikes, docks_available=docks)
+
+    assert OCCUPANCY.value_fn(station) == expected
 
 
 async def _setup(hass: HomeAssistant, config_entry) -> None:
@@ -84,21 +117,68 @@ async def test_sensor_values_v3(
 
 
 async def test_bikes_sensor_exposes_location(
-    hass: HomeAssistant, mock_feeds, config_entry
+    hass: HomeAssistant, mock_feeds_v3, config_entry_v3
 ) -> None:
     """The bikes sensor carries lat/lon from station_information for the map card."""
-    await _setup(hass, config_entry)
+    await _setup(hass, config_entry_v3)
 
     bikes = hass.states.get("sensor.station_alpha_bikes_available")
     assert bikes.attributes["latitude"] == 19.416795
     assert bikes.attributes["longitude"] == -99.192508
 
     # Only one entity per station carries coordinates (one marker per station)
-    docks = hass.states.get("sensor.station_alpha_docks_available")
-    assert "latitude" not in docks.attributes
+    located = [
+        entry.entity_id
+        for entry in er.async_entries_for_config_entry(
+            er.async_get(hass), config_entry_v3.entry_id
+        )
+        if "latitude" in hass.states.get(entry.entity_id).attributes
+    ]
+    assert sorted(located) == [
+        "sensor.station_alpha_bikes_available",
+        "sensor.station_beta_bikes_available",
+    ]
+
+
+async def test_missing_location_omitted(
+    hass: HomeAssistant, aioclient_mock, config_entry
+) -> None:
+    """A station without usable coordinates has no location attributes.
+
+    The values that are unusable are tested on station_location.
+    """
+    info = load_json_fixture("station_information.json")
+    del info["data"]["stations"][0]["lat"]
+    mock_v2_feeds(aioclient_mock, overrides={"station_information": info})
+
+    await _setup(hass, config_entry)
+
+    bikes = hass.states.get("sensor.station_alpha_bikes_available")
+    assert bikes.state == "9"
+    assert "latitude" not in bikes.attributes
+    assert "longitude" not in bikes.attributes
+    # The next station is unaffected
+    assert (
+        hass.states.get("sensor.station_beta_bikes_available").attributes["latitude"]
+        == 19.42
+    )
 
 
 MISSING = object()
+
+
+def _location(**info: object) -> tuple[float, float] | None:
+    """station_location of station 1 with this station_information record.
+
+    The method only reads station_info, so the coordinator isn't set up. Values a
+    feed can serve but Home Assistant's mocked HTTP client can't (NaN, infinity)
+    reach it the same way.
+    """
+    coordinator = GbfsCoordinator.__new__(GbfsCoordinator)
+    coordinator.station_info = {
+        "1": {key: value for key, value in info.items() if value is not MISSING}
+    }
+    return coordinator.station_location("1")
 
 
 @pytest.mark.parametrize(
@@ -116,37 +196,6 @@ MISSING = object()
         ([], {}),
         (MISSING, 0),
         (0, MISSING),
-    ],
-)
-async def test_invalid_location_omitted(
-    hass: HomeAssistant, aioclient_mock, config_entry, lat, lon
-) -> None:
-    """Coordinates that aren't numbers within range give no location attributes."""
-    info = load_json_fixture("station_information.json")
-    station = info["data"]["stations"][0]
-    for key, value in (("lat", lat), ("lon", lon)):
-        if value is MISSING:
-            del station[key]
-        else:
-            station[key] = value
-    mock_v2_feeds(aioclient_mock, overrides={"station_information": info})
-
-    await _setup(hass, config_entry)
-
-    bikes = hass.states.get("sensor.station_alpha_bikes_available")
-    assert bikes.state == "9"
-    assert "latitude" not in bikes.attributes
-    assert "longitude" not in bikes.attributes
-    # The next station is unaffected
-    assert (
-        hass.states.get("sensor.station_beta_bikes_available").attributes["latitude"]
-        == 19.42
-    )
-
-
-@pytest.mark.parametrize(
-    ("lat", "lon"),
-    [
         (float("nan"), 0),
         (0, float("nan")),
         (float("inf"), 0),
@@ -157,42 +206,27 @@ async def test_invalid_location_omitted(
         (0, -(10**400)),
     ],
 )
-async def test_non_finite_location_rejected(
-    hass: HomeAssistant, mock_feeds, config_entry, lat, lon
-) -> None:
-    """NaN, infinity and huge integers give no location.
-
-    Set on the coordinator: Home Assistant's mocked HTTP client can't serve
-    these values as JSON, though a real feed can.
-    """
-    await _setup(hass, config_entry)
-    coordinator = config_entry.runtime_data
-    coordinator.station_info["1"].update(lat=lat, lon=lon)
-
-    assert coordinator.station_location("1") is None
-    coordinator.async_update_listeners()
-    bikes = hass.states.get("sensor.station_alpha_bikes_available")
-    assert "latitude" not in bikes.attributes
+def test_invalid_location_is_none(lat: object, lon: object) -> None:
+    """Coordinates that aren't real numbers within range give no location."""
+    assert _location(lat=lat, lon=lon) is None
 
 
 @pytest.mark.parametrize(
     ("lat", "lon"), [(90, -180), (-90, 180), (0, 0), (19.5, -99.25)]
 )
-async def test_boundary_location_kept(
-    hass: HomeAssistant, aioclient_mock, config_entry, lat, lon
-) -> None:
-    """Valid coordinates, including the limits and integers, are exposed."""
-    info = load_json_fixture("station_information.json")
-    info["data"]["stations"][0].update(lat=lat, lon=lon)
-    mock_v2_feeds(aioclient_mock, overrides={"station_information": info})
+def test_boundary_location_kept(lat: float, lon: float) -> None:
+    """Valid coordinates, including the limits and integers, are a float pair."""
+    location = _location(lat=lat, lon=lon)
 
-    await _setup(hass, config_entry)
+    assert location == (lat, lon)
+    assert all(isinstance(value, float) for value in location)
 
-    bikes = hass.states.get("sensor.station_alpha_bikes_available")
-    assert bikes.attributes["latitude"] == lat
-    assert bikes.attributes["longitude"] == lon
-    assert config_entry.runtime_data.station_location("1") == (lat, lon)
-    assert config_entry.runtime_data.station_location("unknown") is None
+
+def test_location_of_an_unknown_station_is_none() -> None:
+    coordinator = GbfsCoordinator.__new__(GbfsCoordinator)
+    coordinator.station_info = {"1": {"lat": 1, "lon": 2}}
+
+    assert coordinator.station_location("unknown") is None
 
 
 async def test_ebikes_sensor_created_when_feed_publishes_it(
@@ -211,6 +245,56 @@ async def test_ebikes_sensor_created_when_feed_publishes_it(
     # conditional sensors are not created
     assert hass.states.get("sensor.station_alpha_bikes_disabled") is None
     assert hass.states.get("sensor.station_alpha_docks_disabled") is None
+
+
+@pytest.mark.parametrize(
+    ("valid", "created", "alpha", "beta"),
+    [
+        pytest.param(None, False, None, None, id="all_invalid"),
+        # An unselected station is enough: the whole feed decides
+        pytest.param(
+            ("3", [{"vehicle_type_id": "ebike", "count": 2}]),
+            True,
+            "unknown",
+            "unknown",
+            id="unselected_valid",
+        ),
+        # No e-bike entry at all counts as a valid 0
+        pytest.param(("2", []), True, "unknown", "0", id="breakdown_without_ebikes"),
+    ],
+)
+async def test_ebikes_sensor_needs_one_valid_value_in_the_feed(
+    hass: HomeAssistant,
+    aioclient_mock,
+    config_entry_v3,
+    valid: tuple[str, list] | None,
+    created: bool,
+    alpha: str | None,
+    beta: str | None,
+) -> None:
+    """The e-bike sensor exists only if some station gives a valid e-bike value.
+
+    A station that lists an e-bike type with an invalid count is unknown, not 0.
+    """
+    status = load_json_fixture("station_status_v3.json")
+    for station in status["data"]["stations"]:
+        station["vehicle_types_available"] = [
+            {"vehicle_type_id": "ebike", "count": "bad"}
+        ]
+        if valid and station["station_id"] == valid[0]:
+            station["vehicle_types_available"] = valid[1]
+    mock_v3_feeds(aioclient_mock, overrides={"station_status": status})
+
+    await _setup(hass, config_entry_v3)
+
+    alpha_state = hass.states.get("sensor.station_alpha_e_bikes_available")
+    beta_state = hass.states.get("sensor.station_beta_e_bikes_available")
+    if not created:
+        assert alpha_state is None
+        assert beta_state is None
+    else:
+        assert alpha_state.state == alpha
+        assert beta_state.state == beta
 
 
 async def test_device_identifiers_scoped_per_entry(

@@ -20,6 +20,9 @@ combine-as-imports = true
 
 [tool.mypy]
 strict = true
-files = ["custom_components/gbfs"]
+files = ["custom_components/gbfs", "scripts"]
+# scripts imports custom_components.gbfs: name modules from the repository root, or
+# mypy finds the package under two names
+explicit_package_bases = true
 # Every ignore must name the error it silences
 enable_error_code = ["ignore-without-code"]
