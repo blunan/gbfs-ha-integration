@@ -61,10 +61,10 @@ Lint and tests in the dev container's image:
 ```sh
 docker run --rm -v "$PWD:/src:ro" -w /work mcr.microsoft.com/devcontainers/python:3.14-trixie sh -c '
   tar -C /src --exclude=.git --exclude=.venv --exclude=.venv-docs -cf - . | tar -xf - &&
-  scripts/setup && ruff check . && ruff format --check . && mypy && scripts/test'
+  scripts/setup && ruff check . && ruff format --check . && python3 -m mypy && scripts/test'
 ```
 
-`ruff check` and `ruff format --check` report what `scripts/lint` would fix; apply fixes in the dev container. `mypy` has no fixer: fix the types in source.
+`ruff check` and `ruff format --check` report what `scripts/lint` would fix; apply fixes in the dev container. `python3 -m mypy` has no fixer: fix the types in source.
 
 ### Local toolchain
 
@@ -80,7 +80,7 @@ scripts/setup
 
 ```sh
 scripts/lint                         # Ruff lint fixes and formatting, then the mypy strict type check
-mypy                                 # Strict type check of custom_components/gbfs (CI runs it)
+python3 -m mypy                      # Strict type check of custom_components/gbfs and scripts/ (CI runs it)
 scripts/test                         # Full pytest suite
 scripts/test tests/test_sensor.py    # One test module
 scripts/test -k options              # Tests matching an expression
@@ -89,7 +89,7 @@ scripts/audit-feeds                  # Check the guard against every system in M
 scripts/audit-feeds --sizes          # Also fetch and parse station feeds; report the largest against the 32 MiB cap; an over-cap body, or one that isn't a valid JSON object, fails (about 2 extra requests per system)
 ```
 
-Use the helper scripts rather than inventing alternate commands. Check `scripts/*`, `requirements.txt`, and workflow files if a command changes.
+Use the helper scripts rather than inventing alternate commands. Run `mypy` as `python3 -m mypy` and tests through `scripts/test`: in the dev container image, `/usr/local/py-utils/bin` comes before `/usr/local/bin` on `PATH`, so a bare `mypy` or `pytest` runs the image's copy instead of the version pinned in `requirements.txt`. Check `scripts/*`, `requirements.txt`, and workflow files if a command changes.
 
 - Run `scripts/lint` (which includes `mypy`) and the narrowest relevant tests first, then `scripts/test` for meaningful changes.
 - For documentation changes, run `mkdocs build --strict` using the locked docs dependencies (see [Docs site](#docs-site)).
