@@ -62,12 +62,12 @@ scripts/audit-feeds [--catalog PATH_OR_URL] [--sizes]
 ```
 
 - **Catalog:** defaults to `https://raw.githubusercontent.com/MobilityData/gbfs/master/systems.csv`.
-- **Checks:** runs the config flow's URL check on each catalog URL (a URL it would reject counts as rejected), then the feed resolution and guard on each fetched `gbfs.json`.
+- **Checks:** runs the config flow's URL check on each catalog URL (a URL it would reject counts as rejected), then reads each fetched `gbfs.json` as the integration does and runs the feed resolution and guard on it. A `gbfs.json` that a lenient JSON parse reads but the integration can't (a UTF-8 byte-order mark, or UTF-16 or UTF-32 without a declared charset) counts as rejected; one no parse can read (HTML, an empty body) counts as not fetched. A language block that lists both required feeds counts as station-based whatever their URL type, so a URL the integration would reject is reported.
 - **Sizes (`--sizes`):** also fetches each station-based system's `station_information.json` and `station_status.json`, parses each with the integration's own code and prints the largest bodies against the 32 MiB cap (`MAX_FEED_BYTES`). A body over the cap, or one the integration rejects as invalid JSON or as not a JSON object (a body that fails to decode included), counts as a failure. An HTTP 200 with an empty body is an operator fault: it's listed separately and doesn't count, like an HTTP error. For information, it also reports bodies that a parser that differs (orjson, Home Assistant's default) would treat differently, for example integers beyond 64 bits. It adds about two requests per station-based system. Without the flag, the script runs as described here.
 - **Output:** lists every system the checks would reject, every optional feed they would drop, and the count of systems not fetched, by reason.
 - **Exit status:** 1 if any system is listed or, with `--sizes`, any body fails (not an empty body or an HTTP error), 0 otherwise. Systems it can't reach are reported but don't change the status.
 - **Requirements:** the network and the dev environment; run `scripts/setup` first, for example in the dev container.
-- **Load:** it limits connections per host (at most 4) and backs off on HTTP 429. It still loads operators' servers, so CI doesn't run it.
+- **Load:** it limits connections per host (at most 4) and backs off on HTTP 429, for the `Retry-After` seconds (1 to 30; 5 when the header isn't 1 to 4 digits), then sends that host one request at a time for the rest of the run. It still loads operators' servers, so CI doesn't run it.
 
 Run it when you change the guard or the URL checks.
 
