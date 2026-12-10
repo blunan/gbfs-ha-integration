@@ -54,7 +54,7 @@ If initial validation fails, the dialog displays one of the following errors:
 
 ### Step 2: station selection
 
-Select one or more stations from the alphabetized multi-select list, then select **Submit**. An empty selection is rejected with **Select at least one station**. If another entry took the same feed while the list was open, setup aborts with **This GBFS feed is already configured**.
+Select one or more stations from the alphabetized multi-select list, then select **Submit**. An empty selection is rejected with **Select at least one station**. If another entry took the same feed while the feed loaded or the list was open, setup aborts with **This GBFS feed is already configured**.
 
 !!! tip "Large systems"
     Major systems have hundreds or thousands of stations. Search by station name or code (e.g., *CE-003 Reforma - Insurgentes*) as shown in the operator's app.
